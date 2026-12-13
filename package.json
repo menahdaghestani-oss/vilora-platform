@@ -7,11 +7,15 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
-    "ios": "expo start --ios"
+    "ios": "expo start --ios",
+    "web": "expo start --web"
   },
   "dependencies": {
     "expo": "~59.0.0",
     "react": "19.3.0",
-    "react-native": "0.89.0"
+    "react-native": "0.89.0",
+    "@supabase/supabase-js": "^2.0.0",
+    "@react-native-async-storage/async-storage": "^2.2.0",
+    "react-native-url-polyfill": "^2.0.0"
   }
 }
