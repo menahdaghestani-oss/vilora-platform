@@ -10,7 +10,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   StatusBar,
-  Alert
+  Alert,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 
 import { supabase } from './src/lib/supabase';
@@ -31,7 +33,6 @@ const COLORS = {
 export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [screen, setScreen] = useState('login');
   const [busy, setBusy] = useState(false);
 
   const [email, setEmail] = useState('');
@@ -50,22 +51,34 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (!mounted) return;
+    async function loadSession() {
+      try {
+        const { data, error } = await supabase.auth.getSession();
 
-      if (error) {
-        Alert.alert('تعذر الاتصال', error.message);
+        if (!mounted) return;
+
+        if (error) {
+          Alert.alert('تعذر الاتصال', error.message);
+        }
+
+        setSession(data?.session ?? null);
+      } catch (error) {
+        if (mounted) {
+          Alert.alert(
+            'تعذر الاتصال',
+            error.message || 'حدث خطأ أثناء الاتصال.'
+          );
+        }
+      } finally {
+        if (mounted) setLoading(false);
       }
+    }
 
-      setSession(data?.session ?? null);
-      setScreen(data?.session ? 'booking' : 'login');
-      setLoading(false);
-    });
+    loadSession();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, currentSession) => {
         setSession(currentSession);
-        setScreen(currentSession ? 'booking' : 'login');
       }
     );
 
@@ -77,29 +90,44 @@ export default function App() {
 
   async function signIn() {
     if (!email.trim() || !password) {
-      Alert.alert('معلومات ناقصة', 'أدخلي البريد الإلكتروني وكلمة المرور.');
+      Alert.alert(
+        'معلومات ناقصة',
+        'أدخلي البريد الإلكتروني وكلمة المرور.'
+      );
       return;
     }
 
     setBusy(true);
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password
-    });
+    try {
+      const { data, error } =
+        await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password
+        });
 
-    setBusy(false);
+      if (error) throw error;
 
-    if (error) {
-      Alert.alert('تعذر تسجيل الدخول', error.message);
-      return;
+      setSession(data.session);
+    } catch (error) {
+      Alert.alert(
+        'تعذر تسجيل الدخول',
+        error.message || 'حاولي مرة أخرى.'
+      );
+    } finally {
+      setBusy(false);
     }
-
-    setSession(data.session);
-    setScreen('booking');
   }
 
   async function signUp() {
+    if (!name.trim() || !phone.trim()) {
+      Alert.alert(
+        'معلومات ناقصة',
+        'أدخلي الاسم ورقم الهاتف أولاً.'
+      );
+      return;
+    }
+
     if (!email.trim() || password.length < 8) {
       Alert.alert(
         'تحققي من البيانات',
@@ -110,28 +138,40 @@ export default function App() {
 
     setBusy(true);
 
-    const { error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: {
-          full_name: name.trim(),
-          phone: phone.trim()
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: name.trim(),
+            phone: phone.trim()
+          }
         }
+      });
+
+      if (error) throw error;
+
+      if (data.session) {
+        setSession(data.session);
+        Alert.alert(
+          'أهلاً بك في VILORA',
+          'تم إنشاء حسابك بنجاح.'
+        );
+      } else {
+        Alert.alert(
+          'تم إرسال طلب التسجيل',
+          'تحققي من بريدك الإلكتروني لتأكيد الحساب، ثم سجلي الدخول.'
+        );
       }
-    });
-
-    setBusy(false);
-
-    if (error) {
-      Alert.alert('تعذر إنشاء الحساب', error.message);
-      return;
+    } catch (error) {
+      Alert.alert(
+        'تعذر إنشاء الحساب',
+        error.message || 'حاولي مرة أخرى.'
+      );
+    } finally {
+      setBusy(false);
     }
-
-    Alert.alert(
-      'تم إرسال طلب التسجيل',
-      'تحققي من بريدك الإلكتروني إذا طلب النظام تأكيد الحساب قبل تسجيل الدخول.'
-    );
   }
 
   async function submitBooking() {
@@ -140,11 +180,12 @@ export default function App() {
       !phone.trim() ||
       !eventType.trim() ||
       !eventDate.trim() ||
-      !city.trim() || !guests.trim())
+      !city.trim() ||
+      !guests.trim()
     ) {
       Alert.alert(
         'معلومات ناقصة',
-        'أكملي الاسم ورقم الهاتف ونوع المناسبة والتاريخ والمدينة.'
+        'أكملي جميع المعلومات، بما فيها عدد الضيوف.'
       );
       return;
     }
@@ -159,32 +200,26 @@ export default function App() {
         eventDate: eventDate.trim(),
         city: city.trim(),
         neighborhood: neighborhood.trim(),
-        guestCount: guests ? Number(guests) : null,
-        budget: budget ? Number(budget) : null,
+        guestCount: Number(guests),
+        budget: budget.trim() ? Number(budget) : null,
         notes: notes.trim(),
         items: []
       });
 
-      
-Alert.alert(
-  'تم استلام طلبك',
-  `رقم الطلب: ${result.booking.id}\nالحالة: بانتظار مراجعة إدارة VILORA.`
-);
+      Alert.alert(
+        'تم استلام طلبك',
+        `رقم الطلب: ${result.booking.id}\nالحالة: بانتظار مراجعة إدارة VILORA.`
+      );
 
-setName('');
-setPhone('');
-setEventType('');
-setEventDate('');
-setCity('');
-setNeighborhood('');
-setGuests('');
-setBudget('');
-setNotes('');
-setScreen('booking');
-
-
+      setName('');
+      setPhone('');
+      setEventType('');
+      setEventDate('');
+      setCity('');
+      setNeighborhood('');
+      setGuests('');
+      setBudget('');
       setNotes('');
-      setScreen('booking');
     } catch (error) {
       Alert.alert(
         'لم يتم إرسال الطلب',
@@ -196,17 +231,31 @@ setScreen('booking');
   }
 
   async function signOut() {
-    const { error } = await supabase.auth.signOut();
+    setBusy(true);
 
-    if (error) {
-      Alert.alert('تعذر تسجيل الخروج', error.message);
+    try {
+      const { error } = await supabase.auth.signOut();
+
+      if (error) throw error;
+
+      setSession(null);
+    } catch (error) {
+      Alert.alert(
+        'تعذر تسجيل الخروج',
+        error.message || 'حاولي مرة أخرى.'
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
   if (loading) {
     return (
       <SafeAreaView style={styles.loading}>
-        <ActivityIndicator size="large" color={COLORS.burgundy} />
+        <ActivityIndicator
+          size="large"
+          color={COLORS.burgundy}
+        />
         <Text style={styles.loadingText}>VILORA</Text>
       </SafeAreaView>
     );
@@ -214,87 +263,46 @@ setScreen('booking');
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.ivory} />
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor={COLORS.ivory}
+      />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.header}>
-          <Text style={styles.logo}>VILORA</Text>
-          <Text style={styles.tagline}>YOUR MOMENT. YOUR STORY.</Text>
-        </View>
-
-        {!session ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>أهلاً بك في VILORA</Text>
-            <Text style={styles.description}>
-              خططي مناسبتك وارسلي طلبك إلى فريقنا لمراجعته وتأكيد تفاصيله.
+      <KeyboardAvoidingView
+        style={styles.safe}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.header}>
+            <Text style={styles.logo}>VILORA</Text>
+            <Text style={styles.tagline}>
+              YOUR MOMENT. YOUR STORY.
             </Text>
-
-            <Field
-              label="الاسم"
-              value={name}
-              onChangeText={setName}
-              placeholder="الاسم الكامل"
-            />
-
-            <Field
-              label="رقم الهاتف"
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="05XXXXXXXX"
-              keyboardType="phone-pad"
-            />
-
-            <Field
-              label="البريد الإلكتروني"
-              value={email}
-              onChangeText={setEmail}
-              placeholder="name@example.com"
-              keyboardType="email-address"
-            />
-
-            <Field
-              label="كلمة المرور"
-              value={password}
-              onChangeText={setPassword}
-              placeholder="8 أحرف على الأقل"
-              secureTextEntry
-            />
-
-            <ActionButton
-              title="تسجيل الدخول"
-              onPress={signIn}
-              loading={busy}
-            />
-
-            <TouchableOpacity
-              onPress={signUp}
-              style={styles.secondaryButton}
-              disabled={busy}
-            >
-              <Text style={styles.secondaryText}>إنشاء حساب جديد</Text>
-            </TouchableOpacity>
           </View>
-        ) : (
-          <>
-            <View style={styles.welcome}>
-              <Text style={styles.welcomeTitle}>خططي مناسبتك</Text>
-              <Text style={styles.welcomeText}>
-                ابدئي بإرسال تفاصيل مناسبتك إلى فريق VILORA.
-              </Text>
-            </View>
 
+          {!session ? (
             <View style={styles.card}>
-              <Text style={styles.title}>طلب مناسبة جديد</Text>
+              <Text style={styles.title}>
+                أهلاً بك في VILORA
+              </Text>
+
+              <Text style={styles.description}>
+                خططي مناسبتك وارسلي طلبك إلى فريقنا لمراجعته
+                وتأكيد تفاصيله.
+              </Text>
 
               <Field
-                label="اسم صاحب المناسبة"
+                label="الاسم"
                 value={name}
                 onChangeText={setName}
                 placeholder="الاسم الكامل"
               />
 
               <Field
-                label="رقم التواصل"
+                label="رقم الهاتف"
                 value={phone}
                 onChangeText={setPhone}
                 placeholder="05XXXXXXXX"
@@ -302,86 +310,154 @@ setScreen('booking');
               />
 
               <Field
-                label="نوع المناسبة"
-                value={eventType}
-                onChangeText={setEventType}
-                placeholder="زفاف، ملكة، تخرج، عيد ميلاد..."
+                label="البريد الإلكتروني"
+                value={email}
+                onChangeText={setEmail}
+                placeholder="name@example.com"
+                keyboardType="email-address"
               />
 
               <Field
-                label="تاريخ المناسبة"
-                value={eventDate}
-                onChangeText={setEventDate}
-                placeholder="YYYY-MM-DD"
-              />
-
-              <Field
-                label="المدينة"
-                value={city}
-                onChangeText={setCity}
-                placeholder="بريدة، عنيزة، الرس..."
-              />
-
-              <Field
-                label="الحي"
-                value={neighborhood}
-                onChangeText={setNeighborhood}
-                placeholder="اسم الحي"
-              />
-
-              <Field
-                label="عدد الضيوف"
-                value={guests}
-                onChangeText={setGuests}
-                placeholder="عدد تقريبي"
-                keyboardType="number-pad"
-              />
-
-              <Field
-                label="الميزانية بالريال"
-                value={budget}
-                onChangeText={setBudget}
-                placeholder="الميزانية المتوقعة"
-                keyboardType="decimal-pad"
-              />
-
-              <Field
-                label="تفاصيل إضافية"
-                value={notes}
-                onChangeText={setNotes}
-                placeholder="اكتبي احتياجاتك وملاحظاتك..."
-                multiline
+                label="كلمة المرور"
+                value={password}
+                onChangeText={setPassword}
+                placeholder="8 أحرف على الأقل"
+                secureTextEntry
               />
 
               <ActionButton
-                title="إرسال طلب المناسبة"
-                onPress={submitBooking}
+                title="تسجيل الدخول"
+                onPress={signIn}
                 loading={busy}
               />
 
-              <Text style={styles.notice}>
-                إرسال الطلب لا يعني تأكيد الحجز. ستراجع الإدارة التوافر
-                والتفاصيل وتتواصل معك قبل إصدار التأكيد النهائي.
-              </Text>
+              <TouchableOpacity
+                onPress={signUp}
+                style={styles.secondaryButton}
+                disabled={busy}
+              >
+                <Text style={styles.secondaryText}>
+                  إنشاء حساب جديد
+                </Text>
+              </TouchableOpacity>
             </View>
+          ) : (
+            <>
+              <View style={styles.welcome}>
+                <Text style={styles.welcomeTitle}>
+                  خططي مناسبتك
+                </Text>
 
-            <TouchableOpacity
-              onPress={signOut}
-              style={styles.logout}
-            >
-              <Text style={styles.logoutText}>تسجيل الخروج</Text>
-            </TouchableOpacity>
-          </>
-        )}
+                <Text style={styles.welcomeText}>
+                  ابدئي بإرسال تفاصيل مناسبتك إلى فريق VILORA.
+                </Text>
+              </View>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerLogo}>VILORA</Text>
-          <Text style={styles.footerText}>
-            نصنع مساحة أجمل للاحتفال بلحظاتك.
-          </Text>
-          <Text style={styles.footerText}>© VILORA</Text>
-        </View>
-      </ScrollView>
+              <View style={styles.card}>
+                <Text style={styles.title}>
+                  طلب مناسبة جديد
+                </Text>
+
+                <Field
+                  label="اسم صاحب المناسبة"
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="الاسم الكامل"
+                />
+
+                <Field
+                  label="رقم التواصل"
+                  value={phone}
+                  onChangeText={setPhone}
+                  placeholder="05XXXXXXXX"
+                  keyboardType="phone-pad"
+                />
+
+                <Field
+                  label="نوع المناسبة"
+                  value={eventType}
+                  onChangeText={setEventType}
+                  placeholder="زفاف، ملكة، تخرج، عيد ميلاد..."
+                />
+
+                <Field
+                  label="تاريخ المناسبة"
+                  value={eventDate}
+                  onChangeText={setEventDate}
+                  placeholder="YYYY-MM-DD"
+                />
+
+                <Field
+                  label="المدينة"
+                  value={city}
+                  onChangeText={setCity}
+                  placeholder="بريدة، عنيزة، الرس..."
+                />
+
+                <Field
+                  label="الحي"
+                  value={neighborhood}
+                  onChangeText={setNeighborhood}
+                  placeholder="اسم الحي"
+                />
+
+                <Field
+                  label="عدد الضيوف"
+                  value={guests}
+                  onChangeText={setGuests}
+                  placeholder="عدد تقريبي"
+                  keyboardType="number-pad"
+                />
+
+                <Field
+                  label="الميزانية بالريال"
+                  value={budget}
+                  onChangeText={setBudget}
+                  placeholder="الميزانية المتوقعة"
+                  keyboardType="decimal-pad"
+                />
+
+                <Field
+                  label="تفاصيل إضافية"
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="اكتبي احتياجاتك وملاحظاتك..."
+                  multiline
+                />
+
+                <ActionButton
+                  title="إرسال طلب المناسبة"
+                  onPress={submitBooking}
+                  loading={busy}
+                />
+
+                <Text style={styles.notice}>
+                  إرسال الطلب لا يعني تأكيد الحجز. ستراجع الإدارة
+                  التوافر والتفاصيل وتتواصل معك قبل إصدار التأكيد النهائي.
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={signOut}
+                style={styles.logout}
+                disabled={busy}
+              >
+                <Text style={styles.logoutText}>
+                  تسجيل الخروج
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          <View style={styles.footer}>
+            <Text style={styles.footerLogo}>VILORA</Text>
+            <Text style={styles.footerText}>
+              نصنع مساحة أجمل للاحتفال بلحظاتك.
+            </Text>
+            <Text style={styles.footerText}>© VILORA</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -398,6 +474,7 @@ function Field({
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
+
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -422,7 +499,10 @@ function ActionButton({ title, onPress, loading }) {
     <TouchableOpacity
       onPress={onPress}
       disabled={loading}
-      style={[styles.actionButton, loading && styles.disabled]}
+      style={[
+        styles.actionButton,
+        loading && styles.disabled
+      ]}
     >
       {loading ? (
         <ActivityIndicator color={COLORS.white} />
