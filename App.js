@@ -1,0 +1,576 @@
+
+import React, { useEffect, useState } from 'react';
+import {
+  SafeAreaView,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  StatusBar,
+  Alert
+} from 'react-native';
+
+import { supabase } from './src/lib/supabase';
+import { createBookingRequest } from './src/services/bookingService';
+
+const COLORS = {
+  wine: '#451426',
+  burgundy: '#681D35',
+  rose: '#C18B8B',
+  gold: '#D2B78D',
+  ivory: '#FAF6EF',
+  white: '#FFFFFF',
+  ink: '#292126',
+  muted: '#8D8183',
+  border: '#E9DED7'
+};
+
+export default function App() {
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [screen, setScreen] = useState('login');
+  const [busy, setBusy] = useState(false);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [eventType, setEventType] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [city, setCity] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
+  const [guests, setGuests] = useState('');
+  const [budget, setBudget] = useState('');
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+
+      if (error) {
+        Alert.alert('تعذر الاتصال', error.message);
+      }
+
+      setSession(data?.session ?? null);
+      setScreen(data?.session ? 'booking' : 'login');
+      setLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, currentSession) => {
+        setSession(currentSession);
+        setScreen(currentSession ? 'booking' : 'login');
+      }
+    );
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function signIn() {
+    if (!email.trim() || !password) {
+      Alert.alert('معلومات ناقصة', 'أدخلي البريد الإلكتروني وكلمة المرور.');
+      return;
+    }
+
+    setBusy(true);
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password
+    });
+
+    setBusy(false);
+
+    if (error) {
+      Alert.alert('تعذر تسجيل الدخول', error.message);
+      return;
+    }
+
+    setSession(data.session);
+    setScreen('booking');
+  }
+
+  async function signUp() {
+    if (!email.trim() || password.length < 8) {
+      Alert.alert(
+        'تحققي من البيانات',
+        'أدخلي بريداً إلكترونياً صحيحاً وكلمة مرور من 8 أحرف على الأقل.'
+      );
+      return;
+    }
+
+    setBusy(true);
+
+    const { error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: {
+          full_name: name.trim(),
+          phone: phone.trim()
+        }
+      }
+    });
+
+    setBusy(false);
+
+    if (error) {
+      Alert.alert('تعذر إنشاء الحساب', error.message);
+      return;
+    }
+
+    Alert.alert(
+      'تم إرسال طلب التسجيل',
+      'تحققي من بريدك الإلكتروني إذا طلب النظام تأكيد الحساب قبل تسجيل الدخول.'
+    );
+  }
+
+  async function submitBooking() {
+    if (
+      !name.trim() ||
+      !phone.trim() ||
+      !eventType.trim() ||
+      !eventDate.trim() ||
+      !city.trim()
+    ) {
+      Alert.alert(
+        'معلومات ناقصة',
+        'أكملي الاسم ورقم الهاتف ونوع المناسبة والتاريخ والمدينة.'
+      );
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await createBookingRequest({
+        customerName: name.trim(),
+        customerPhone: phone.trim(),
+        eventType: eventType.trim(),
+        eventDate: eventDate.trim(),
+        city: city.trim(),
+        neighborhood: neighborhood.trim(),
+        guestCount: guests ? Number(guests) : null,
+        budget: budget ? Number(budget) : null,
+        notes: notes.trim(),
+        items: []
+      });
+
+      Alert.alert(
+        'تم استلام طلبك',
+        `رقم الطلب: ${result.id}\nالحالة: بانتظار مراجعة إدارة VILORA.`
+      );
+
+      setNotes('');
+      setScreen('booking');
+    } catch (error) {
+      Alert.alert(
+        'لم يتم إرسال الطلب',
+        error.message || 'حدث خطأ أثناء إرسال طلبك.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      Alert.alert('تعذر تسجيل الخروج', error.message);
+    }
+  }
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.loading}>
+        <ActivityIndicator size="large" color={COLORS.burgundy} />
+        <Text style={styles.loadingText}>VILORA</Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.ivory} />
+
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.logo}>VILORA</Text>
+          <Text style={styles.tagline}>YOUR MOMENT. YOUR STORY.</Text>
+        </View>
+
+        {!session ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>أهلاً بك في VILORA</Text>
+            <Text style={styles.description}>
+              خططي مناسبتك وارسلي طلبك إلى فريقنا لمراجعته وتأكيد تفاصيله.
+            </Text>
+
+            <Field
+              label="الاسم"
+              value={name}
+              onChangeText={setName}
+              placeholder="الاسم الكامل"
+            />
+
+            <Field
+              label="رقم الهاتف"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="05XXXXXXXX"
+              keyboardType="phone-pad"
+            />
+
+            <Field
+              label="البريد الإلكتروني"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="name@example.com"
+              keyboardType="email-address"
+            />
+
+            <Field
+              label="كلمة المرور"
+              value={password}
+              onChangeText={setPassword}
+              placeholder="8 أحرف على الأقل"
+              secureTextEntry
+            />
+
+            <ActionButton
+              title="تسجيل الدخول"
+              onPress={signIn}
+              loading={busy}
+            />
+
+            <TouchableOpacity
+              onPress={signUp}
+              style={styles.secondaryButton}
+              disabled={busy}
+            >
+              <Text style={styles.secondaryText}>إنشاء حساب جديد</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <>
+            <View style={styles.welcome}>
+              <Text style={styles.welcomeTitle}>خططي مناسبتك</Text>
+              <Text style={styles.welcomeText}>
+                ابدئي بإرسال تفاصيل مناسبتك إلى فريق VILORA.
+              </Text>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.title}>طلب مناسبة جديد</Text>
+
+              <Field
+                label="اسم صاحب المناسبة"
+                value={name}
+                onChangeText={setName}
+                placeholder="الاسم الكامل"
+              />
+
+              <Field
+                label="رقم التواصل"
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="05XXXXXXXX"
+                keyboardType="phone-pad"
+              />
+
+              <Field
+                label="نوع المناسبة"
+                value={eventType}
+                onChangeText={setEventType}
+                placeholder="زفاف، ملكة، تخرج، عيد ميلاد..."
+              />
+
+              <Field
+                label="تاريخ المناسبة"
+                value={eventDate}
+                onChangeText={setEventDate}
+                placeholder="YYYY-MM-DD"
+              />
+
+              <Field
+                label="المدينة"
+                value={city}
+                onChangeText={setCity}
+                placeholder="بريدة، عنيزة، الرس..."
+              />
+
+              <Field
+                label="الحي"
+                value={neighborhood}
+                onChangeText={setNeighborhood}
+                placeholder="اسم الحي"
+              />
+
+              <Field
+                label="عدد الضيوف"
+                value={guests}
+                onChangeText={setGuests}
+                placeholder="عدد تقريبي"
+                keyboardType="number-pad"
+              />
+
+              <Field
+                label="الميزانية بالريال"
+                value={budget}
+                onChangeText={setBudget}
+                placeholder="الميزانية المتوقعة"
+                keyboardType="decimal-pad"
+              />
+
+              <Field
+                label="تفاصيل إضافية"
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="اكتبي احتياجاتك وملاحظاتك..."
+                multiline
+              />
+
+              <ActionButton
+                title="إرسال طلب المناسبة"
+                onPress={submitBooking}
+                loading={busy}
+              />
+
+              <Text style={styles.notice}>
+                إرسال الطلب لا يعني تأكيد الحجز. ستراجع الإدارة التوافر
+                والتفاصيل وتتواصل معك قبل إصدار التأكيد النهائي.
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={signOut}
+              style={styles.logout}
+            >
+              <Text style={styles.logoutText}>تسجيل الخروج</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        <View style={styles.footer}>
+          <Text style={styles.footerLogo}>VILORA</Text>
+          <Text style={styles.footerText}>
+            نصنع مساحة أجمل للاحتفال بلحظاتك.
+          </Text>
+          <Text style={styles.footerText}>© VILORA</Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  secureTextEntry,
+  multiline
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={COLORS.muted}
+        keyboardType={keyboardType || 'default'}
+        secureTextEntry={secureTextEntry}
+        multiline={multiline}
+        textAlign="right"
+        style={[
+          styles.input,
+          multiline && styles.multiline
+        ]}
+        autoCapitalize="none"
+      />
+    </View>
+  );
+}
+
+function ActionButton({ title, onPress, loading }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={loading}
+      style={[styles.actionButton, loading && styles.disabled]}
+    >
+      {loading ? (
+        <ActivityIndicator color={COLORS.white} />
+      ) : (
+        <Text style={styles.actionText}>{title}</Text>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: COLORS.ivory
+  },
+  container: {
+    padding: 20,
+    flexGrow: 1
+  },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: COLORS.ivory
+  },
+  loadingText: {
+    color: COLORS.burgundy,
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 5,
+    marginTop: 15
+  },
+  header: {
+    alignItems: 'center',
+    paddingVertical: 24
+  },
+  logo: {
+    fontSize: 38,
+    fontWeight: '900',
+    color: COLORS.burgundy,
+    letterSpacing: 7
+  },
+  tagline: {
+    fontSize: 9,
+    color: COLORS.muted,
+    letterSpacing: 2,
+    marginTop: 5
+  },
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 16
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '900',
+    color: COLORS.wine,
+    textAlign: 'right',
+    marginBottom: 10
+  },
+  description: {
+    color: COLORS.muted,
+    lineHeight: 24,
+    textAlign: 'right',
+    marginBottom: 16
+  },
+  welcome: {
+    backgroundColor: COLORS.wine,
+    padding: 24,
+    borderRadius: 18,
+    marginTop: 10
+  },
+  welcomeTitle: {
+    fontSize: 27,
+    fontWeight: '900',
+    color: COLORS.white,
+    textAlign: 'right'
+  },
+  welcomeText: {
+    color: '#EBDDE1',
+    textAlign: 'right',
+    marginTop: 8,
+    lineHeight: 24
+  },
+  field: {
+    marginTop: 15
+  },
+  label: {
+    fontWeight: '700',
+    color: COLORS.wine,
+    textAlign: 'right',
+    marginBottom: 8
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    color: COLORS.ink,
+    backgroundColor: COLORS.ivory,
+    fontSize: 14
+  },
+  multiline: {
+    minHeight: 95,
+    textAlignVertical: 'top'
+  },
+  actionButton: {
+    backgroundColor: COLORS.burgundy,
+    borderRadius: 12,
+    padding: 17,
+    alignItems: 'center',
+    marginTop: 22
+  },
+  actionText: {
+    color: COLORS.white,
+    fontSize: 15,
+    fontWeight: '800'
+  },
+  disabled: {
+    opacity: 0.6
+  },
+  secondaryButton: {
+    padding: 17,
+    alignItems: 'center'
+  },
+  secondaryText: {
+    color: COLORS.burgundy,
+    fontWeight: '700'
+  },
+  notice: {
+    color: COLORS.muted,
+    fontSize: 11,
+    lineHeight: 20,
+    textAlign: 'right',
+    marginTop: 16
+  },
+  logout: {
+    padding: 18,
+    alignItems: 'center'
+  },
+  logoutText: {
+    color: COLORS.burgundy,
+    fontWeight: '700'
+  },
+  footer: {
+    alignItems: 'center',
+    paddingVertical: 30
+  },
+  footerLogo: {
+    fontSize: 22,
+    color: COLORS.burgundy,
+    fontWeight: '900',
+    letterSpacing: 5
+  },
+  footerText: {
+    color: COLORS.muted,
+    fontSize: 11,
+    marginTop: 8
+  }
+});
