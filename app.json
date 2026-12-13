@@ -1,0 +1,20 @@
+
+{
+  "expo": {
+    "name": "VILORA",
+    "slug": "vilora",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.vilora.events"
+    },
+    "android": {
+      "package": "com.vilora.events"
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
