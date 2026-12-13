@@ -140,7 +140,7 @@ export default function App() {
       !phone.trim() ||
       !eventType.trim() ||
       !eventDate.trim() ||
-      !city.trim()
+      !city.trim() || !guests.trim())
     ) {
       Alert.alert(
         'معلومات ناقصة',
