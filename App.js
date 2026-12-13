@@ -165,10 +165,23 @@ export default function App() {
         items: []
       });
 
-      Alert.alert(
-        'تم استلام طلبك',
-        `رقم الطلب: ${result.id}\nالحالة: بانتظار مراجعة إدارة VILORA.`
-      );
+      
+Alert.alert(
+  'تم استلام طلبك',
+  `رقم الطلب: ${result.booking.id}\nالحالة: بانتظار مراجعة إدارة VILORA.`
+);
+
+setName('');
+setPhone('');
+setEventType('');
+setEventDate('');
+setCity('');
+setNeighborhood('');
+setGuests('');
+setBudget('');
+setNotes('');
+setScreen('booking');
+
 
       setNotes('');
       setScreen('booking');
