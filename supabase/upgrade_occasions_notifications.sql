@@ -1,7 +1,7 @@
 
 -- =========================================================
 -- VILORA - OCCASIONS & COMMUNICATION SYSTEM
--- Secure migration 001
+-- Secure migration 001 - Revised
 -- =========================================================
 
 begin;
@@ -73,7 +73,6 @@ for each row
 execute procedure public.create_vilora_notification_preferences();
 
 -- Protect WhatsApp marketing consent records.
--- Users may withdraw consent, but cannot manufacture consent.
 
 create or replace function public.guard_vilora_whatsapp_consent()
 returns trigger
@@ -185,8 +184,7 @@ create table if not exists public.occasion_calendar (
   updated_at timestamptz not null default now()
 );
 
--- Hijri-based dates must be maintained using the confirmed
--- Saudi calendar by an authorized administrator.
+-- Hijri-based dates must use the confirmed Saudi calendar.
 
 -- ---------------------------------------------------------
 -- 5. NOTIFICATION CAMPAIGNS
@@ -368,8 +366,6 @@ for all to authenticated
 using (owner_id = (select auth.uid()))
 with check (owner_id = (select auth.uid()));
 
--- Saved personal occasions remain private to their owner.
-
 -- ---------------------------------------------------------
 -- 12. OCCASION CALENDAR POLICIES
 -- ---------------------------------------------------------
@@ -422,8 +418,7 @@ using (
   or public.is_vilora_admin()
 );
 
--- No client insert/update/delete policies.
--- Trusted server processes handle delivery records.
+-- Trusted server processes manage delivery records.
 
 -- ---------------------------------------------------------
 -- 15. DEVICE POLICIES
@@ -487,7 +482,6 @@ execute procedure public.set_vilora_occasions_updated_at();
 
 -- ---------------------------------------------------------
 -- 17. TABLE ACCESS
--- RLS policies remain the actual access control.
 -- ---------------------------------------------------------
 
 grant select, insert, update, delete
@@ -499,8 +493,47 @@ on public.notification_preferences,
    public.customer_devices
 to authenticated;
 
+-- ---------------------------------------------------------
+-- 18. NOTIFICATION UPDATE SECURITY
+-- Customers may only change is_read on their own notifications.
+-- ---------------------------------------------------------
+
+drop policy if exists
+  "Users update own notifications"
+on public.notifications;
+
+drop policy if exists
+  "Users update notification read status only"
+on public.notifications;
+
+create policy "Users update notification read status only"
+on public.notifications
+for update
+to authenticated
+using (
+  user_id = (select auth.uid())
+)
+with check (
+  user_id = (select auth.uid())
+);
+
+-- Remove broad table-level update permission.
+revoke update
+on public.notifications
+from public, anon, authenticated;
+
+-- Permit updates to the read-status column only.
+grant update (is_read)
+on public.notifications
+to authenticated;
+
+-- Clients cannot create or delete notification records.
+revoke insert, delete
+on public.notifications
+from public, anon, authenticated;
+
 commit;
 
 -- =========================================================
--- END MIGRATION 001
+-- END OF VILORA OCCASIONS & COMMUNICATION SYSTEM
 -- =========================================================
