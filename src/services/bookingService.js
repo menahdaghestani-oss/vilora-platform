@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 
 function requireDatabase() {
   if (!supabase) {
-    throw new Error('قاعدة بيانات VILORA غير متصلة.');
+    throw new Error('قاعدة بيانات VILORA غير مربوطة حالياً.');
   }
 }
 
@@ -33,14 +33,6 @@ function validateEventDate(value) {
     throw new Error('تاريخ المناسبة غير صحيح.');
   }
 
-  const today = new Date().toLocaleDateString('en-CA', {
-    timeZone: 'Asia/Riyadh'
-  });
-
-  if (date < today) {
-    throw new Error('تاريخ المناسبة لا يمكن أن يكون في الماضي.');
-  }
-
   return date;
 }
 
@@ -65,7 +57,9 @@ function validateItems(items) {
     const quantity = Number(item.quantity ?? 1);
 
     if (!serviceId || !slotId) {
-      throw new Error(`اختاري الخدمة والموعد للخدمة رقم ${index + 1}.`);
+      throw new Error(
+        `اختاري الخدمة والموعد للخدمة رقم ${index + 1}.`
+      );
     }
 
     if (
@@ -73,9 +67,13 @@ function validateItems(items) {
       quantity < 1 ||
       quantity > 50
     ) {
-      throw new Error(`كمية الخدمة رقم ${index + 1} غير صحيحة.`);
+      throw new Error(
+        `الكمية للخدمة رقم ${index + 1} غير صحيحة.`
+      );
     }
 
+    // Never send client-provided prices or names.
+    // The database retrieves the official price and name.
     return {
       service_id: serviceId,
       slot_id: slotId,
@@ -85,6 +83,8 @@ function validateItems(items) {
 }
 
 export async function createBookingRequest({
+  customerName,
+  customerPhone,
   eventType,
   eventDate,
   city,
@@ -105,6 +105,8 @@ export async function createBookingRequest({
     throw new Error('سجّلي الدخول أولاً لإرسال طلب الحجز.');
   }
 
+  // Customer identity and phone are read from the verified profile.
+  // The database RPC also checks the profile independently.
   const cleanEventType = cleanText(eventType, 'نوع المناسبة');
   const cleanCity = cleanText(city, 'المدينة');
   const cleanDate = validateEventDate(eventDate);
