@@ -1,7 +1,7 @@
 
 -- =========================================================
 -- VILORA - OCCASIONS & COMMUNICATION SYSTEM
--- Migration 001
+-- Secure migration 001
 -- =========================================================
 
 begin;
@@ -34,15 +34,21 @@ create table if not exists public.notification_preferences (
 
   whatsapp_consent_at timestamptz,
   whatsapp_consent_source text,
+  whatsapp_consent_withdrawn_at timestamptz,
 
   updated_at timestamptz not null default now()
 );
 
+alter table public.notification_preferences
+add column if not exists whatsapp_consent_withdrawn_at timestamptz;
+
 insert into public.notification_preferences (user_id)
-select id from public.profiles
+select id
+from public.profiles
 on conflict (user_id) do nothing;
 
 -- Automatically create preferences for new profiles.
+
 create or replace function public.create_vilora_notification_preferences()
 returns trigger
 language plpgsql
@@ -66,6 +72,47 @@ after insert on public.profiles
 for each row
 execute procedure public.create_vilora_notification_preferences();
 
+-- Protect WhatsApp marketing consent records.
+-- Users may withdraw consent, but cannot manufacture consent.
+
+create or replace function public.guard_vilora_whatsapp_consent()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if coalesce(auth.role(), '') = 'authenticated' then
+
+    if new.whatsapp_marketing_consent = true
+       and old.whatsapp_marketing_consent = false then
+      raise exception 'WhatsApp marketing consent must be recorded through a trusted consent flow.';
+    end if;
+
+    if new.whatsapp_consent_at is distinct from old.whatsapp_consent_at
+       or new.whatsapp_consent_source is distinct from old.whatsapp_consent_source
+       or new.whatsapp_consent_withdrawn_at is distinct from old.whatsapp_consent_withdrawn_at then
+      raise exception 'WhatsApp consent audit fields cannot be edited directly.';
+    end if;
+
+    if old.whatsapp_marketing_consent = true
+       and new.whatsapp_marketing_consent = false then
+      new.whatsapp_consent_withdrawn_at = now();
+    end if;
+
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_vilora_whatsapp_consent_trigger
+on public.notification_preferences;
+
+create trigger guard_vilora_whatsapp_consent_trigger
+before update on public.notification_preferences
+for each row
+execute procedure public.guard_vilora_whatsapp_consent();
+
 -- ---------------------------------------------------------
 -- 3. SAVED PERSONAL OCCASIONS
 -- ---------------------------------------------------------
@@ -76,7 +123,9 @@ create table if not exists public.saved_occasions (
   owner_id uuid not null
     references public.profiles(id) on delete cascade,
 
-  person_name text not null,
+  person_name text not null
+    check (length(trim(person_name)) between 1 and 100),
+
   occasion_type text not null
     check (occasion_type in (
       'birthday',
@@ -86,7 +135,9 @@ create table if not exists public.saved_occasions (
     )),
 
   occasion_date date not null,
-  relationship text,
+
+  relationship text
+    check (relationship is null or length(relationship) <= 60),
 
   repeats_annually boolean not null default true,
 
@@ -134,8 +185,8 @@ create table if not exists public.occasion_calendar (
   updated_at timestamptz not null default now()
 );
 
--- Dates for Hijri-based occasions can be updated by administrators
--- when the official Saudi calendar is confirmed.
+-- Hijri-based dates must be maintained using the confirmed
+-- Saudi calendar by an authorized administrator.
 
 -- ---------------------------------------------------------
 -- 5. NOTIFICATION CAMPAIGNS
@@ -161,6 +212,7 @@ create table if not exists public.notification_campaigns (
     )),
 
   scheduled_at timestamptz,
+
   status text not null default 'draft'
     check (status in (
       'draft',
@@ -187,7 +239,7 @@ create table if not exists public.notification_deliveries (
   campaign_id uuid
     references public.notification_campaigns(id) on delete set null,
 
-  recipient_user_id uuid
+  recipient_user_id uuid not null
     references public.profiles(id) on delete cascade,
 
   channel text not null
@@ -280,7 +332,7 @@ alter table public.notification_deliveries enable row level security;
 alter table public.customer_devices enable row level security;
 
 -- ---------------------------------------------------------
--- 10. PREFERENCE POLICIES
+-- 10. NOTIFICATION PREFERENCE POLICIES
 -- ---------------------------------------------------------
 
 drop policy if exists "Users read own notification preferences"
@@ -313,11 +365,10 @@ on public.saved_occasions;
 create policy "Users manage own saved occasions"
 on public.saved_occasions
 for all to authenticated
-using (
-  owner_id = (select auth.uid())
-  or public.is_vilora_admin()
-)
+using (owner_id = (select auth.uid()))
 with check (owner_id = (select auth.uid()));
+
+-- Saved personal occasions remain private to their owner.
 
 -- ---------------------------------------------------------
 -- 12. OCCASION CALENDAR POLICIES
@@ -371,8 +422,8 @@ using (
   or public.is_vilora_admin()
 );
 
--- Delivery creation and updates are reserved for trusted
--- server-side processes using the service role.
+-- No client insert/update/delete policies.
+-- Trusted server processes handle delivery records.
 
 -- ---------------------------------------------------------
 -- 15. DEVICE POLICIES
@@ -388,10 +439,10 @@ using (user_id = (select auth.uid()))
 with check (user_id = (select auth.uid()));
 
 -- ---------------------------------------------------------
--- 16. UPDATED_AT TRIGGERS
+-- 16. UPDATED_AT FUNCTION AND TRIGGERS
 -- ---------------------------------------------------------
 
-create or replace function public.set_vilora_updated_at()
+create or replace function public.set_vilora_occasions_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
@@ -407,28 +458,46 @@ on public.saved_occasions;
 
 create trigger saved_occasions_updated_at
 before update on public.saved_occasions
-for each row execute procedure public.set_vilora_updated_at();
+for each row
+execute procedure public.set_vilora_occasions_updated_at();
 
 drop trigger if exists notification_preferences_updated_at
 on public.notification_preferences;
 
 create trigger notification_preferences_updated_at
 before update on public.notification_preferences
-for each row execute procedure public.set_vilora_updated_at();
+for each row
+execute procedure public.set_vilora_occasions_updated_at();
 
 drop trigger if exists occasion_calendar_updated_at
 on public.occasion_calendar;
 
 create trigger occasion_calendar_updated_at
 before update on public.occasion_calendar
-for each row execute procedure public.set_vilora_updated_at();
+for each row
+execute procedure public.set_vilora_occasions_updated_at();
 
 drop trigger if exists notification_campaigns_updated_at
 on public.notification_campaigns;
 
 create trigger notification_campaigns_updated_at
 before update on public.notification_campaigns
-for each row execute procedure public.set_vilora_updated_at();
+for each row
+execute procedure public.set_vilora_occasions_updated_at();
+
+-- ---------------------------------------------------------
+-- 17. TABLE ACCESS
+-- RLS policies remain the actual access control.
+-- ---------------------------------------------------------
+
+grant select, insert, update, delete
+on public.notification_preferences,
+   public.saved_occasions,
+   public.occasion_calendar,
+   public.notification_campaigns,
+   public.notification_deliveries,
+   public.customer_devices
+to authenticated;
 
 commit;
 
