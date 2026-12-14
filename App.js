@@ -15,7 +15,11 @@ import {
   Platform
 } from 'react-native';
 
-import { supabase } from './src/lib/supabase';
+import {
+  supabase,
+  supabaseConfigured
+} from './src/lib/supabase';
+
 import { createBookingRequest } from './src/services/bookingService';
 
 const COLORS = {
@@ -50,23 +54,37 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
+    let subscription = null;
 
-    async function loadSession() {
+    async function initializeApp() {
+      if (!supabaseConfigured || !supabase) {
+        if (mounted) setLoading(false);
+        return;
+      }
+
       try {
         const { data, error } = await supabase.auth.getSession();
 
-        if (!mounted) return;
+        if (error) throw error;
 
-        if (error) {
-          Alert.alert('تعذر الاتصال', error.message);
+        if (mounted) {
+          setSession(data?.session ?? null);
         }
 
-        setSession(data?.session ?? null);
+        const authListener = supabase.auth.onAuthStateChange(
+          (_event, currentSession) => {
+            if (mounted) {
+              setSession(currentSession);
+            }
+          }
+        );
+
+        subscription = authListener.data?.subscription ?? null;
       } catch (error) {
         if (mounted) {
           Alert.alert(
             'تعذر الاتصال',
-            error.message || 'حدث خطأ أثناء الاتصال.'
+            error.message || 'حدث خطأ أثناء تهيئة التطبيق.'
           );
         }
       } finally {
@@ -74,37 +92,41 @@ export default function App() {
       }
     }
 
-    loadSession();
-
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, currentSession) => {
-        setSession(currentSession);
-      }
-    );
+    initializeApp();
 
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
+      subscription?.unsubscribe();
     };
   }, []);
 
-  async function signIn() {
-    if (!email.trim() || !password) {
+  function checkConnection() {
+    if (!supabaseConfigured || !supabase) {
       Alert.alert(
-        'معلومات ناقصة',
-        'أدخلي البريد الإلكتروني وكلمة المرور.'
+        'الاتصال غير جاهز',
+        'لم نربط قاعدة بيانات VILORA بعد. سنكمل إعداد الاتصال قبل تفعيل الحسابات والحجوزات.'
       );
+      return false;
+    }
+
+    return true;
+  }
+
+  async function signIn() {
+    if (!checkConnection()) return;
+
+    if (!email.trim() || !password) {
+      Alert.alert('معلومات ناقصة', 'أدخلي البريد الإلكتروني وكلمة المرور.');
       return;
     }
 
     setBusy(true);
 
     try {
-      const { data, error } =
-        await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password
-        });
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password
+      });
 
       if (error) throw error;
 
@@ -120,18 +142,17 @@ export default function App() {
   }
 
   async function signUp() {
+    if (!checkConnection()) return;
+
     if (!name.trim() || !phone.trim()) {
-      Alert.alert(
-        'معلومات ناقصة',
-        'أدخلي الاسم ورقم الهاتف أولاً.'
-      );
+      Alert.alert('معلومات ناقصة', 'أدخلي الاسم ورقم الهاتف أولاً.');
       return;
     }
 
     if (!email.trim() || password.length < 8) {
       Alert.alert(
         'تحققي من البيانات',
-        'أدخلي بريداً إلكترونياً صحيحاً وكلمة مرور من 8 أحرف على الأقل.'
+        'أدخلي البريد الإلكتروني وكلمة مرور من 8 أحرف على الأقل.'
       );
       return;
     }
@@ -154,10 +175,7 @@ export default function App() {
 
       if (data.session) {
         setSession(data.session);
-        Alert.alert(
-          'أهلاً بك في VILORA',
-          'تم إنشاء حسابك بنجاح.'
-        );
+        Alert.alert('أهلاً بك في VILORA', 'تم إنشاء حسابك بنجاح.');
       } else {
         Alert.alert(
           'تم إرسال طلب التسجيل',
@@ -175,6 +193,8 @@ export default function App() {
   }
 
   async function submitBooking() {
+    if (!checkConnection()) return;
+
     if (
       !name.trim() ||
       !phone.trim() ||
@@ -231,6 +251,8 @@ export default function App() {
   }
 
   async function signOut() {
+    if (!checkConnection()) return;
+
     setBusy(true);
 
     try {
@@ -252,10 +274,7 @@ export default function App() {
   if (loading) {
     return (
       <SafeAreaView style={styles.loading}>
-        <ActivityIndicator
-          size="large"
-          color={COLORS.burgundy}
-        />
+        <ActivityIndicator size="large" color={COLORS.burgundy} />
         <Text style={styles.loadingText}>VILORA</Text>
       </SafeAreaView>
     );
@@ -278,20 +297,37 @@ export default function App() {
         >
           <View style={styles.header}>
             <Text style={styles.logo}>VILORA</Text>
-            <Text style={styles.tagline}>
-              YOUR MOMENT. YOUR STORY.
-            </Text>
+            <Text style={styles.tagline}>YOUR MOMENT. YOUR STORY.</Text>
           </View>
 
-          {!session ? (
+          {!supabaseConfigured ? (
             <View style={styles.card}>
-              <Text style={styles.title}>
-                أهلاً بك في VILORA
-              </Text>
+              <Text style={styles.title}>أهلاً بك في VILORA</Text>
 
               <Text style={styles.description}>
-                خططي مناسبتك وارسلي طلبك إلى فريقنا لمراجعته
-                وتأكيد تفاصيله.
+                منصة متكاملة لتخطيط المناسبات واكتشاف الخدمات وحجزها.
+              </Text>
+
+              <View style={styles.statusBox}>
+                <Text style={styles.statusTitle}>
+                  قاعدة البيانات غير مربوطة بعد
+                </Text>
+                <Text style={styles.statusText}>
+                  نحن الآن نجهز ملفات التطبيق. بعد إعداد اتصال قاعدة البيانات
+                  سنفعّل تسجيل الحسابات والخدمات والحجوزات.
+                </Text>
+              </View>
+
+              <Text style={styles.notice}>
+                لم يتم إرسال أي حجز أو حفظ أي بيانات حالياً.
+              </Text>
+            </View>
+          ) : !session ? (
+            <View style={styles.card}>
+              <Text style={styles.title}>أهلاً بك في VILORA</Text>
+
+              <Text style={styles.description}>
+                سجلي الدخول أو أنشئي حساباً جديداً للبدء بتخطيط مناسبتك.
               </Text>
 
               <Field
@@ -336,27 +372,20 @@ export default function App() {
                 style={styles.secondaryButton}
                 disabled={busy}
               >
-                <Text style={styles.secondaryText}>
-                  إنشاء حساب جديد
-                </Text>
+                <Text style={styles.secondaryText}>إنشاء حساب جديد</Text>
               </TouchableOpacity>
             </View>
           ) : (
             <>
               <View style={styles.welcome}>
-                <Text style={styles.welcomeTitle}>
-                  خططي مناسبتك
-                </Text>
-
+                <Text style={styles.welcomeTitle}>خططي مناسبتك</Text>
                 <Text style={styles.welcomeText}>
                   ابدئي بإرسال تفاصيل مناسبتك إلى فريق VILORA.
                 </Text>
               </View>
 
               <View style={styles.card}>
-                <Text style={styles.title}>
-                  طلب مناسبة جديد
-                </Text>
+                <Text style={styles.title}>طلب مناسبة جديد</Text>
 
                 <Field
                   label="اسم صاحب المناسبة"
@@ -432,8 +461,8 @@ export default function App() {
                 />
 
                 <Text style={styles.notice}>
-                  إرسال الطلب لا يعني تأكيد الحجز. ستراجع الإدارة
-                  التوافر والتفاصيل وتتواصل معك قبل إصدار التأكيد النهائي.
+                  إرسال الطلب لا يعني تأكيد الحجز. ستراجع الإدارة التوافر
+                  والتفاصيل وتتواصل معك قبل إصدار التأكيد النهائي.
                 </Text>
               </View>
 
@@ -442,9 +471,7 @@ export default function App() {
                 style={styles.logout}
                 disabled={busy}
               >
-                <Text style={styles.logoutText}>
-                  تسجيل الخروج
-                </Text>
+                <Text style={styles.logoutText}>تسجيل الخروج</Text>
               </TouchableOpacity>
             </>
           )}
@@ -484,10 +511,7 @@ function Field({
         secureTextEntry={secureTextEntry}
         multiline={multiline}
         textAlign="right"
-        style={[
-          styles.input,
-          multiline && styles.multiline
-        ]}
+        style={[styles.input, multiline && styles.multiline]}
         autoCapitalize="none"
       />
     </View>
@@ -499,10 +523,7 @@ function ActionButton({ title, onPress, loading }) {
     <TouchableOpacity
       onPress={onPress}
       disabled={loading}
-      style={[
-        styles.actionButton,
-        loading && styles.disabled
-      ]}
+      style={[styles.actionButton, loading && styles.disabled]}
     >
       {loading ? (
         <ActivityIndicator color={COLORS.white} />
@@ -571,6 +592,26 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     textAlign: 'right',
     marginBottom: 16
+  },
+  statusBox: {
+    backgroundColor: COLORS.ivory,
+    borderWidth: 1,
+    borderColor: COLORS.gold,
+    borderRadius: 14,
+    padding: 16,
+    marginTop: 12
+  },
+  statusTitle: {
+    color: COLORS.wine,
+    fontWeight: '800',
+    fontSize: 16,
+    textAlign: 'right'
+  },
+  statusText: {
+    color: COLORS.muted,
+    lineHeight: 23,
+    textAlign: 'right',
+    marginTop: 8
   },
   welcome: {
     backgroundColor: COLORS.wine,
