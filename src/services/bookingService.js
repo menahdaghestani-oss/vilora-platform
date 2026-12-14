@@ -13,7 +13,14 @@ export async function createBookingRequest({
   notes,
   items = []
 }) {
-  // 1. Validate required fields
+  // 1. Check database connection
+  if (!supabase) {
+    throw new Error(
+      'VILORA database is not configured yet. Please try again after setup.'
+    );
+  }
+
+  // 2. Validate required fields
   const requiredFields = {
     customerName,
     customerPhone,
@@ -33,7 +40,7 @@ export async function createBookingRequest({
     }
   }
 
-  // 2. Clean and validate text
+  // 3. Clean and validate text
   const cleanName = String(customerName).trim();
   const cleanPhone = String(customerPhone).trim();
   const cleanEventType = String(eventType).trim();
@@ -49,14 +56,16 @@ export async function createBookingRequest({
     throw new Error('Please enter a valid phone number.');
   }
 
-  // 3. Validate guest count
+  // 4. Validate guest count
   const guests = Number(guestCount);
 
   if (!Number.isSafeInteger(guests) || guests < 1) {
-    throw new Error('Guest count must be a whole number greater than zero.');
+    throw new Error(
+      'Guest count must be a whole number greater than zero.'
+    );
   }
 
-  // 4. Validate event date
+  // 5. Validate event date
   const date = String(eventDate).trim();
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -72,8 +81,8 @@ export async function createBookingRequest({
     throw new Error('Please enter a valid event date.');
   }
 
-  // Use the device's local calendar date
   const now = new Date();
+
   const today = [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, '0'),
@@ -84,23 +93,20 @@ export async function createBookingRequest({
     throw new Error('Event date cannot be in the past.');
   }
 
-  // 5. Validate budget
+  // 6. Validate budget
   let cleanBudget = null;
 
   if (budget !== undefined && budget !== null && budget !== '') {
     cleanBudget = Number(budget);
 
-    if (
-      !Number.isFinite(cleanBudget) ||
-      cleanBudget < 0
-    ) {
+    if (!Number.isFinite(cleanBudget) || cleanBudget < 0) {
       throw new Error('Please enter a valid budget.');
     }
 
     cleanBudget = Math.round(cleanBudget * 100) / 100;
   }
 
-  // 6. Service items are not enabled yet
+  // 7. Validate service items
   if (!Array.isArray(items)) {
     throw new Error('Invalid service selection.');
   }
@@ -111,21 +117,25 @@ export async function createBookingRequest({
     );
   }
 
-  // 7. Verify authenticated customer
+  // 8. Verify authenticated customer
   const {
     data: { user },
     error: authError
   } = await supabase.auth.getUser();
 
   if (authError) {
-    throw new Error('Could not verify your account. Please sign in again.');
+    throw new Error(
+      'Could not verify your account. Please sign in again.'
+    );
   }
 
   if (!user) {
-    throw new Error('Please sign in before submitting your request.');
+    throw new Error(
+      'Please sign in before submitting your request.'
+    );
   }
 
-  // 8. Prepare the request
+  // 9. Prepare event request
   const request = {
     customer_id: user.id,
     customer_name: cleanName,
@@ -140,7 +150,7 @@ export async function createBookingRequest({
     status: 'pending_review'
   };
 
-  // 9. Save the request in Supabase
+  // 10. Save request in Supabase
   const { data, error } = await supabase
     .from('orders')
     .insert(request)
@@ -155,7 +165,13 @@ export async function createBookingRequest({
     );
   }
 
-  // 10. Return the saved booking information
+  if (!data || !data.id) {
+    throw new Error(
+      'The request was not saved correctly. Please try again.'
+    );
+  }
+
+  // 11. Return saved request and booking number
   return {
     success: true,
     id: data.id,
