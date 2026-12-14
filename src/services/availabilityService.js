@@ -24,7 +24,6 @@ export async function getAvailableSlots({
   requireDatabase();
 
   const id = validateId(serviceId);
-
   const from = new Date(fromDate);
 
   if (Number.isNaN(from.getTime())) {
@@ -109,7 +108,6 @@ export async function createServiceSlot({
       starts_at: start.toISOString(),
       ends_at: end.toISOString(),
       capacity: slotCapacity,
-      reserved_count: 0,
       status: 'open'
     })
     .select(`
