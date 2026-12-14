@@ -1,37 +1,40 @@
-
 -- =========================================================
 -- VILORA - PAYMENT VERIFICATION HARDENING
--- Migration 003
--- Run only after schema.sql and previous reviewed migrations.
+-- Migration 003 - Reviewed version
 -- =========================================================
 
 begin;
 
 -- ---------------------------------------------------------
--- 1. Prevent direct client writes to payment records.
--- Trusted payment backend/webhooks must manage payment rows.
+-- 1. PAYMENT TABLE SECURITY
+-- Only trusted backend processes may write payment records.
 -- ---------------------------------------------------------
 
 revoke insert, update, delete
 on public.payments
-from anon, authenticated;
+from public, anon, authenticated;
 
 grant select
 on public.payments
 to authenticated;
 
--- Prevent duplicate gateway transaction references.
-create unique index if not exists
-payments_gateway_reference_unique
-on public.payments(gateway, gateway_reference)
+-- ---------------------------------------------------------
+-- 2. GATEWAY REFERENCE UNIQUENESS
+-- Replace the previous index definition.
+-- Empty references are not accepted as unique transactions.
+-- ---------------------------------------------------------
+
+drop index if exists public.payments_gateway_reference_unique;
+
+create unique index payments_gateway_reference_unique
+on public.payments (gateway, gateway_reference)
 where gateway is not null
   and gateway_reference is not null
   and trim(gateway_reference) <> '';
 
 -- ---------------------------------------------------------
--- 2. Secure booking confirmation
--- Requires a real recorded gateway payment.
--- Refunds reduce the net amount paid.
+-- 3. SECURE BOOKING CONFIRMATION
+-- Requires verified payment and subtracts refunds.
 -- ---------------------------------------------------------
 
 create or replace function public.confirm_vilora_booking(
@@ -54,7 +57,7 @@ begin
     raise exception 'Not authorized';
   end if;
 
-  -- Lock the order to prevent simultaneous confirmation.
+  -- Lock the order against simultaneous confirmation.
   select *
   into v_order
   from public.orders
@@ -76,7 +79,7 @@ begin
   end if;
 
   -- Calculate verified net payments.
-  -- Refund transactions are deducted from successful payments.
+  -- Successful refunds reduce the amount available.
   select coalesce(
     sum(
       case
@@ -85,7 +88,7 @@ begin
           then amount
 
         when payment_type = 'refund'
-             and status = 'paid'
+             and status in ('paid', 'refunded')
           then -amount
 
         else 0
@@ -116,7 +119,7 @@ begin
     raise exception 'Order has no services';
   end if;
 
-  -- Lock all selected slots in a consistent order.
+  -- Lock selected slots in a consistent order.
   for v_slot_id in
     select distinct slot_id
     from public.order_items
@@ -149,8 +152,7 @@ begin
       raise exception 'Selected time slot is no longer available';
     end if;
 
-    -- Every item in this slot must still have an approved,
-    -- published, non-demo service and approved provider.
+    -- Verify every service and provider is still eligible.
     if exists (
       select 1
       from public.order_items oi
