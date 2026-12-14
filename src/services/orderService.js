@@ -1,0 +1,145 @@
+
+import { supabase } from '../lib/supabase';
+
+function requireDatabase() {
+  if (!supabase) {
+    throw new Error('قاعدة بيانات VILORA غير مربوطة حالياً.');
+  }
+}
+
+async function getCurrentUser() {
+  requireDatabase();
+
+  const { data, error } = await supabase.auth.getUser();
+
+  if (error || !data?.user) {
+    throw new Error('يجب تسجيل الدخول أولاً.');
+  }
+
+  return data.user;
+}
+
+function validateId(id) {
+  if (typeof id !== 'string' || !id.trim()) {
+    throw new Error('رقم الطلب غير صالح.');
+  }
+
+  return id.trim();
+}
+
+// جلب جميع طلبات العميل
+export async function getMyOrders({ status = null } = {}) {
+  const user = await getCurrentUser();
+
+  let query = supabase
+    .from('orders')
+    .select(`
+      id,
+      event_type,
+      event_date,
+      city,
+      neighborhood,
+      guest_count,
+      budget,
+      status,
+      subtotal,
+      deposit,
+      notes,
+      created_at,
+      confirmed_at,
+      reviewed_at
+    `)
+    .eq('customer_id', user.id)
+    .order('created_at', { ascending: false });
+
+  if (status !== null) {
+    const allowedStatuses = [
+      'new',
+      'pending_review',
+      'confirmed',
+      'in_progress',
+      'completed',
+      'cancelled'
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      throw new Error('حالة الطلب غير صحيحة.');
+    }
+
+    query = query.eq('status', status);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    console.error('VILORA orders error:', error);
+    throw new Error('تعذر تحميل طلباتك حالياً.');
+  }
+
+  return data || [];
+}
+
+// جلب تفاصيل طلب واحد مع الخدمات المرتبطة به
+export async function getMyOrderDetails(orderId) {
+  const user = await getCurrentUser();
+  const id = validateId(orderId);
+
+  const { data: order, error: orderError } = await supabase
+    .from('orders')
+    .select(`
+      id,
+      customer_name,
+      customer_phone,
+      event_type,
+      event_date,
+      city,
+      neighborhood,
+      guest_count,
+      budget,
+      status,
+      subtotal,
+      deposit,
+      notes,
+      created_at,
+      confirmed_at,
+      reviewed_at,
+      cancellation_reason
+    `)
+    .eq('id', id)
+    .eq('customer_id', user.id)
+    .maybeSingle();
+
+  if (orderError) {
+    console.error('VILORA order details error:', orderError);
+    throw new Error('تعذر تحميل تفاصيل الطلب.');
+  }
+
+  if (!order) {
+    throw new Error('لم يتم العثور على الطلب.');
+  }
+
+  const { data: items, error: itemsError } = await supabase
+    .from('order_items')
+    .select(`
+      id,
+      service_id,
+      service_name_snapshot,
+      quantity,
+      unit_price,
+      options_snapshot,
+      slot_id,
+      created_at
+    `)
+    .eq('order_id', id)
+    .order('created_at', { ascending: true });
+
+  if (itemsError) {
+    console.error('VILORA order items error:', itemsError);
+    throw new Error('تعذر تحميل خدمات الطلب.');
+  }
+
+  return {
+    ...order,
+    items: items || []
+  };
+}
