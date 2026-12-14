@@ -1,9 +1,9 @@
 
 -- =========================================================
 -- VILORA - SECURE BOOKING UPGRADE
--- Migration 002
--- Requires schema.sql and booking_system.sql first.
--- Do NOT run until the migration order is reviewed.
+-- Migration 002 - Revised
+-- Dependency: supabase/schema.sql
+-- Do not execute until all database migrations are reviewed.
 -- =========================================================
 
 begin;
@@ -12,28 +12,17 @@ begin;
 -- 1. Remove direct customer writes to orders and order_items
 -- ---------------------------------------------------------
 
-drop policy if exists "Customers create own requests"
-on public.orders;
+drop policy if exists "Customers create own requests" on public.orders;
+drop policy if exists "Customers create own orders" on public.orders;
+drop policy if exists "Customers create booking requests" on public.orders;
+drop policy if exists "Customers can create own orders" on public.orders;
 
-drop policy if exists "Customers create own orders"
-on public.orders;
-
-drop policy if exists "Customers create booking requests"
-on public.orders;
-
-drop policy if exists "Customers add items to pending orders"
-on public.order_items;
-
-drop policy if exists "Customers add own pending order items"
-on public.order_items;
-
--- Customers can still read their own orders and items.
--- All new order creation must go through the secure RPC below.
+drop policy if exists "Customers add items to pending orders" on public.order_items;
+drop policy if exists "Customers add own pending order items" on public.order_items;
 
 -- ---------------------------------------------------------
 -- 2. Secure order creation
---    Prices and service names are read from the database.
---    Customer ID is always taken from auth.uid().
+--    Locks selected slots and services before reading prices.
 -- ---------------------------------------------------------
 
 create or replace function public.create_vilora_order(
@@ -101,18 +90,27 @@ begin
     raise exception 'Invalid city';
   end if;
 
+  if p_neighborhood is not null
+     and length(trim(p_neighborhood)) > 150 then
+    raise exception 'Invalid neighborhood';
+  end if;
+
+  if p_notes is not null and length(p_notes) > 2000 then
+    raise exception 'Notes are too long';
+  end if;
+
   if p_guest_count is null
      or p_guest_count < 1
      or p_guest_count > 100000 then
     raise exception 'Invalid guest count';
   end if;
 
-  if p_budget is not null and p_budget < 0 then
+  if p_budget is not null
+     and (p_budget < 0 or p_budget > 999999999) then
     raise exception 'Invalid budget';
   end if;
 
-  if p_items is null
-     or jsonb_typeof(p_items) <> 'array' then
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
     raise exception 'Invalid service selection';
   end if;
 
@@ -122,19 +120,15 @@ begin
     raise exception 'Select between 1 and 20 services';
   end if;
 
-  -- Validate every item and calculate prices from trusted records.
+  -- Validate item structure and quantities before locking records.
   for v_item in
-    select value
-    from jsonb_array_elements(p_items)
+    select value from jsonb_array_elements(p_items)
   loop
-    if jsonb_typeof(v_item) <> 'object' then
-      raise exception 'Invalid service item';
-    end if;
-
-    if coalesce(v_item ->> 'service_id', '') = ''
+    if jsonb_typeof(v_item) <> 'object'
+       or coalesce(v_item ->> 'service_id', '') = ''
        or coalesce(v_item ->> 'slot_id', '') = ''
        or coalesce(v_item ->> 'quantity', '') = '' then
-      raise exception 'Incomplete service item';
+      raise exception 'Invalid service item';
     end if;
 
     v_service_id := (v_item ->> 'service_id')::uuid;
@@ -144,14 +138,41 @@ begin
     if v_quantity < 1 or v_quantity > 50 then
       raise exception 'Invalid service quantity';
     end if;
+  end loop;
+
+  -- Lock all selected slots in a consistent order.
+  perform sl.id
+  from public.service_slots sl
+  where sl.id in (
+    select distinct (value ->> 'slot_id')::uuid
+    from jsonb_array_elements(p_items)
+  )
+  order by sl.id
+  for update of sl;
+
+  -- Lock all selected services in a consistent order.
+  perform s.id
+  from public.services s
+  where s.id in (
+    select distinct (value ->> 'service_id')::uuid
+    from jsonb_array_elements(p_items)
+  )
+  order by s.id
+  for share of s;
+
+  -- Validate every selection and calculate trusted prices.
+  for v_item in
+    select value from jsonb_array_elements(p_items)
+  loop
+    v_service_id := (v_item ->> 'service_id')::uuid;
+    v_slot_id := (v_item ->> 'slot_id')::uuid;
+    v_quantity := (v_item ->> 'quantity')::integer;
 
     select s.name, s.base_price
     into v_service_name, v_unit_price
     from public.services s
-    join public.providers p
-      on p.id = s.provider_id
-    join public.service_slots sl
-      on sl.service_id = s.id
+    join public.providers p on p.id = s.provider_id
+    join public.service_slots sl on sl.service_id = s.id
     where s.id = v_service_id
       and sl.id = v_slot_id
       and s.is_published = true
@@ -165,6 +186,10 @@ begin
 
     if not found then
       raise exception 'A selected service or time slot is unavailable';
+    end if;
+
+    if v_unit_price is null or v_unit_price < 0 then
+      raise exception 'Invalid service price';
     end if;
 
     v_subtotal := v_subtotal + (v_unit_price * v_quantity);
@@ -206,10 +231,9 @@ begin
   )
   returning id into v_order_id;
 
-  -- Store trusted price and name snapshots.
+  -- Store trusted service names and price snapshots.
   for v_item in
-    select value
-    from jsonb_array_elements(p_items)
+    select value from jsonb_array_elements(p_items)
   loop
     v_service_id := (v_item ->> 'service_id')::uuid;
     v_slot_id := (v_item ->> 'slot_id')::uuid;
@@ -218,10 +242,8 @@ begin
     select s.name, s.base_price
     into v_service_name, v_unit_price
     from public.services s
-    join public.providers p
-      on p.id = s.provider_id
-    join public.service_slots sl
-      on sl.service_id = s.id
+    join public.providers p on p.id = s.provider_id
+    join public.service_slots sl on sl.service_id = s.id
     where s.id = v_service_id
       and sl.id = v_slot_id
       and s.is_published = true
@@ -275,9 +297,90 @@ grant execute on function public.create_vilora_order(
 ) to authenticated;
 
 -- ---------------------------------------------------------
--- 3. Secure booking confirmation
---    Admin approval alone is not enough.
---    A verified paid deposit must exist first.
+-- 3. Admin-only deposit setting
+--    This sets the required deposit; it does not collect money.
+-- ---------------------------------------------------------
+
+create or replace function public.set_vilora_order_deposit(
+  p_order_id uuid,
+  p_deposit numeric
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order public.orders%rowtype;
+begin
+  if auth.uid() is null or not public.is_vilora_admin() then
+    raise exception 'Not authorized';
+  end if;
+
+  if p_deposit is null or p_deposit <= 0 then
+    raise exception 'Deposit must be greater than zero';
+  end if;
+
+  select *
+  into v_order
+  from public.orders
+  where id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Order not found';
+  end if;
+
+  if v_order.status <> 'pending_review' then
+    raise exception 'Only requests awaiting review can be quoted';
+  end if;
+
+  if p_deposit > v_order.subtotal then
+    raise exception 'Deposit cannot exceed the order subtotal';
+  end if;
+
+  update public.orders
+  set deposit = round(p_deposit, 2),
+      reviewed_at = now()
+  where id = p_order_id;
+
+  insert into public.audit_logs (
+    actor_id,
+    action,
+    entity_type,
+    entity_id,
+    details
+  )
+  values (
+    auth.uid(),
+    'set_order_deposit',
+    'order',
+    p_order_id,
+    jsonb_build_object(
+      'deposit', round(p_deposit, 2),
+      'currency', 'SAR'
+    )
+  );
+
+  return jsonb_build_object(
+    'success', true,
+    'order_id', p_order_id,
+    'deposit', round(p_deposit, 2),
+    'currency', 'SAR',
+    'status', 'pending_review'
+  );
+end;
+$$;
+
+revoke all on function public.set_vilora_order_deposit(uuid, numeric)
+from public, anon;
+
+grant execute on function public.set_vilora_order_deposit(uuid, numeric)
+to authenticated;
+
+-- ---------------------------------------------------------
+-- 4. Secure booking confirmation
+--    Requires a verified payment recorded by trusted backend.
 -- ---------------------------------------------------------
 
 create or replace function public.confirm_vilora_booking(
@@ -295,8 +398,7 @@ declare
   v_required_quantity integer;
   v_paid_amount numeric(12,2);
 begin
-  if auth.uid() is null
-     or not public.is_vilora_admin() then
+  if auth.uid() is null or not public.is_vilora_admin() then
     raise exception 'Not authorized';
   end if;
 
@@ -323,6 +425,7 @@ begin
   from public.payments
   where order_id = p_order_id
     and customer_id = v_order.customer_id
+    and currency = 'SAR'
     and status = 'paid'
     and payment_type in ('deposit', 'full');
 
@@ -338,7 +441,7 @@ begin
     raise exception 'Order has no services';
   end if;
 
-  -- Lock and validate each unique slot in a stable order.
+  -- Lock every distinct slot in a consistent order.
   for v_slot_id in
     select distinct slot_id
     from public.order_items
@@ -374,10 +477,8 @@ begin
     if not exists (
       select 1
       from public.order_items oi
-      join public.services s
-        on s.id = oi.service_id
-      join public.providers p
-        on p.id = s.provider_id
+      join public.services s on s.id = oi.service_id
+      join public.providers p on p.id = s.provider_id
       where oi.order_id = p_order_id
         and oi.slot_id = v_slot_id
         and s.id = v_slot.service_id
@@ -389,7 +490,7 @@ begin
     end if;
   end loop;
 
-  -- Reserve capacity only after all checks pass.
+  -- Reserve capacity after every slot has passed validation.
   for v_slot_id in
     select distinct slot_id
     from public.order_items
