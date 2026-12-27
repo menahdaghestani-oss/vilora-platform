@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { supabase } from '../lib/supabase';
 import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
@@ -29,12 +28,9 @@ export default function AdminDashboard() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setAuthorized(false); return; }
-      const { data: profile, error } = await supabase.from('profiles').select('role').eq('id',user.id).maybeSingle();
-      if (error || profile?.role !== 'admin') { setAuthorized(false); return; }
+      const overview = await getAdminOverview();
       setAuthorized(true);
-      setData(await getAdminOverview());
+      setData(overview);
     } catch(error) { Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.'); }
     finally { setLoading(false); }
   },[]);
