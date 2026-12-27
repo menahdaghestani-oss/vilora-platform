@@ -111,6 +111,9 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [authMode, setAuthMode] = useState('signup');
+  const [authMessage, setAuthMessage] = useState('');
+  const [authMessageType, setAuthMessageType] = useState('info');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -291,15 +294,39 @@ export default function App() {
     return true;
   }
 
+  function authErrorMessage(error) {
+    const message = String(error?.message || '');
+    if (/invalid login credentials/i.test(message)) {
+      return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. تحققي منهما وحاولي مجدداً.';
+    }
+    if (/user already registered|already been registered/i.test(message)) {
+      return 'هذا البريد مسجّل مسبقاً. اختاري «تسجيل الدخول» بدلاً من إنشاء حساب جديد.';
+    }
+    if (/password.*(weak|short|least)|at least 8 characters/i.test(message)) {
+      return 'كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.';
+    }
+    if (/email.*(invalid|valid)/i.test(message)) {
+      return 'صيغة البريد الإلكتروني غير صحيحة.';
+    }
+    return message || 'حدث خطأ غير متوقع. حاولي مرة أخرى.';
+  }
+
   async function signIn() {
-    if (!checkConnection()) return;
+    if (!supabaseConfigured || !supabase) {
+      setAuthMessageType('error');
+      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
+      return;
+    }
 
     if (!email.trim() || !password) {
-      Alert.alert('معلومات ناقصة', 'أدخلي البريد الإلكتروني وكلمة المرور.');
+      setAuthMessageType('error');
+      setAuthMessage('أدخلي البريد الإلكتروني وكلمة المرور أولاً.');
       return;
     }
 
     setBusy(true);
+    setAuthMessageType('info');
+    setAuthMessage('جارٍ التحقق من بيانات الدخول...');
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -308,31 +335,42 @@ export default function App() {
       });
 
       if (error) throw error;
+      if (!data?.session) {
+        throw new Error('لم يتم إنشاء جلسة دخول. تحققي من تأكيد البريد الإلكتروني.');
+      }
       setSession(data.session);
+      setAuthMessageType('success');
+      setAuthMessage('تم تسجيل الدخول بنجاح.');
     } catch (error) {
-      Alert.alert('تعذر تسجيل الدخول', error.message || 'حاولي مرة أخرى.');
+      setAuthMessageType('error');
+      setAuthMessage(authErrorMessage(error));
     } finally {
       setBusy(false);
     }
   }
 
   async function signUp() {
-    if (!checkConnection()) return;
+    if (!supabaseConfigured || !supabase) {
+      setAuthMessageType('error');
+      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
+      return;
+    }
 
     if (!name.trim() || !phone.trim()) {
-      Alert.alert('معلومات ناقصة', 'أدخلي الاسم ورقم الهاتف.');
+      setAuthMessageType('error');
+      setAuthMessage('أدخلي الاسم الكامل ورقم الهاتف لإكمال إنشاء الحساب.');
       return;
     }
 
     if (!email.trim() || password.length < 8) {
-      Alert.alert(
-        'تحققي من البيانات',
-        'أدخلي بريدك الإلكتروني وكلمة مرور من 8 أحرف على الأقل.'
-      );
+      setAuthMessageType('error');
+      setAuthMessage('أدخلي بريداً إلكترونياً صحيحاً وكلمة مرور من 8 أحرف على الأقل.');
       return;
     }
 
     setBusy(true);
+    setAuthMessageType('info');
+    setAuthMessage('جارٍ إرسال طلب إنشاء الحساب إلى VILORA...');
 
     try {
       const { data, error } = await supabase.auth.signUp({
@@ -348,17 +386,19 @@ export default function App() {
 
       if (error) throw error;
 
-      if (data.session) {
+      if (data?.session) {
         setSession(data.session);
-        Alert.alert('أهلاً بك', 'تم إنشاء حسابك.');
+        setAuthMessageType('success');
+        setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك بنجاح.');
       } else {
-        Alert.alert(
-          'تحققي من بريدك',
-          'أرسلنا رسالة لتأكيد الحساب. بعد التأكيد يمكنك تسجيل الدخول.'
-        );
+        setAuthMode('login');
+        setPassword('');
+        setAuthMessageType('success');
+        setAuthMessage('تم إرسال طلب إنشاء الحساب. افتحي رسالة التأكيد التي وصلتك إلى بريدك الإلكتروني، ثم عودي وسجّلي الدخول.');
       }
     } catch (error) {
-      Alert.alert('تعذر إنشاء الحساب', error.message || 'حاولي مرة أخرى.');
+      setAuthMessageType('error');
+      setAuthMessage(authErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -503,16 +543,57 @@ export default function App() {
             <View style={styles.card}>
               <Text style={styles.title}>أهلاً بك في VILORA</Text>
               <Text style={styles.paragraph}>
-                سجلي الدخول أو أنشئي حساباً جديداً للبدء.
+                {authMode === 'signup'
+                  ? 'أنشئي حسابك للبدء باكتشاف خدمات المناسبات والحجوزات.'
+                  : 'سجّلي الدخول للعودة إلى حسابك ومتابعة طلباتك.'}
               </Text>
 
-              <Field label="الاسم الكامل" value={name} onChangeText={setName} placeholder="الاسم الكامل" />
-              <Field label="رقم الهاتف" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
-              <Field label="البريد الإلكتروني" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" />
-              <Field label="كلمة المرور" value={password} onChangeText={setPassword} placeholder="8 أحرف على الأقل" secureTextEntry />
+              <View style={styles.authSwitchRow}>
+                <TouchableOpacity
+                  onPress={() => { setAuthMode('login'); setAuthMessage(''); }}
+                  disabled={busy}
+                  style={[styles.authSwitchButton, authMode === 'login' && styles.authSwitchActive]}
+                >
+                  <Text style={[styles.authSwitchText, authMode === 'login' && styles.authSwitchActiveText]}>تسجيل الدخول</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => { setAuthMode('signup'); setAuthMessage(''); }}
+                  disabled={busy}
+                  style={[styles.authSwitchButton, authMode === 'signup' && styles.authSwitchActive]}
+                >
+                  <Text style={[styles.authSwitchText, authMode === 'signup' && styles.authSwitchActiveText]}>حساب جديد</Text>
+                </TouchableOpacity>
+              </View>
 
-              <Button title="تسجيل الدخول" onPress={signIn} loading={busy} />
-              <Button title="إنشاء حساب جديد" onPress={signUp} loading={busy} secondary />
+              {authMode === 'signup' && (
+                <>
+                  <Field label="الاسم الكامل" value={name} onChangeText={setName} placeholder="الاسم الكامل" />
+                  <Field label="رقم الهاتف" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
+                </>
+              )}
+              <Field label="البريد الإلكتروني" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" />
+              <Field label="كلمة المرور" value={password} onChangeText={setPassword} placeholder={authMode === 'signup' ? '8 أحرف على الأقل' : 'كلمة المرور'} secureTextEntry />
+
+              {authMessage ? (
+                <View style={[
+                  styles.authMessage,
+                  authMessageType === 'error' && styles.authMessageError,
+                  authMessageType === 'success' && styles.authMessageSuccess
+                ]}>
+                  <Text style={styles.authMessageText}>{authMessage}</Text>
+                </View>
+              ) : null}
+
+              <Button
+                title={authMode === 'signup' ? 'إنشاء الحساب' : 'تسجيل الدخول'}
+                onPress={authMode === 'signup' ? signUp : signIn}
+                loading={busy}
+              />
+              <Text style={styles.authHint}>
+                {authMode === 'signup'
+                  ? 'سيُطلب منك تأكيد البريد الإلكتروني إذا كان تأكيد الحساب مفعّلاً.'
+                  : 'إذا لم يكن لديك حساب، اختاري «حساب جديد».'}
+              </Text>
             </View>
           ) : (
             <>
@@ -729,6 +810,62 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 9,
     lineHeight: 24
+  },
+  authSwitchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 18,
+    padding: 5,
+    borderRadius: 13,
+    backgroundColor: C.ivory,
+    borderWidth: 1,
+    borderColor: C.line
+  },
+  authSwitchButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 9,
+    alignItems: 'center'
+  },
+  authSwitchActive: {
+    backgroundColor: C.burgundy
+  },
+  authSwitchText: {
+    color: C.muted,
+    fontWeight: '800',
+    fontSize: 13
+  },
+  authSwitchActiveText: {
+    color: C.white
+  },
+  authMessage: {
+    marginTop: 16,
+    padding: 13,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.gold,
+    backgroundColor: '#FBF7EF'
+  },
+  authMessageError: {
+    borderColor: '#C76B6B',
+    backgroundColor: '#FFF4F2'
+  },
+  authMessageSuccess: {
+    borderColor: C.success,
+    backgroundColor: '#F1F8F3'
+  },
+  authMessageText: {
+    color: C.ink,
+    textAlign: 'right',
+    lineHeight: 22,
+    fontSize: 13
+  },
+  authHint: {
+    color: C.muted,
+    textAlign: 'right',
+    lineHeight: 21,
+    fontSize: 11,
+    marginTop: 12
   },
   field: { marginTop: 15 },
   label: {
