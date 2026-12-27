@@ -34,7 +34,7 @@ export async function getAdminOverview() {
       .limit(100),
     supabase
       .from('orders')
-      .select('id, customer_name, customer_phone, event_type, event_date, city, neighborhood, guest_count, status, subtotal, deposit, hold_status, receipt_received_at, review_deadline_at, transfer_at, created_at')
+      .select('id, customer_name, customer_phone, event_type, event_date, city, neighborhood, guest_count, status, subtotal, deposit, hold_status, hold_started_at, hold_expires_at, receipt_received_at, review_deadline_at, transfer_at, created_at')
       .eq('status', 'pending_review')
       .order('created_at', { ascending: true })
       .limit(100),
@@ -92,6 +92,26 @@ export async function reviewService(serviceId, publish) {
 
 // Initial deposit: the DB RPC validates the 12-hour hold, 24-hour review window,
 // exact deposit amount, receipt timing, unique bank reference and booking capacity.
+export async function registerDepositReceipt({ orderId, receiptReceivedAt }) {
+  await requireAdmin();
+  if (!orderId) throw new Error('رقم الطلب غير صالح.');
+
+  const timestamp = new Date(receiptReceivedAt);
+  if (!receiptReceivedAt || Number.isNaN(timestamp.getTime())) {
+    throw new Error('أدخلي تاريخ ووقت استلام الإيصال عبر واتساب.');
+  }
+
+  const { data, error } = await supabase.rpc('register_vilora_receipt', {
+    p_order_id: orderId,
+    p_receipt_received_at: timestamp.toISOString()
+  });
+  if (error) throw new Error('تعذر تسجيل استلام الإيصال: ' + error.message);
+  if (!data?.success || data?.hold_status !== 'receipt_submitted') {
+    throw new Error('لم يؤكد النظام تسجيل الإيصال.');
+  }
+  return data;
+}
+
 export async function verifyDepositTransfer({ orderId, amount, reference, transferAt }) {
   await requireAdmin();
 
