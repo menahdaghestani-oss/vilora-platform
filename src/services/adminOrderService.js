@@ -53,11 +53,48 @@ export async function getAdminOverview() {
     }
   }
 
+  const activeOrderIds = (activeOrders.data || []).map(order => order.id);
+  let payments = { data: [], error: null };
+  if (activeOrderIds.length) {
+    payments = await supabase
+      .from('payments')
+      .select('order_id, amount, payment_type, status, currency, gateway, gateway_reference, paid_at')
+      .in('order_id', activeOrderIds)
+      .limit(1000);
+    if (payments.error) {
+      console.error('VILORA admin payments query:', payments.error);
+      throw new Error('تعذر تحميل دفعات الحجوزات النشطة.');
+    }
+  }
+
+  const paidByOrder = new Map();
+  for (const payment of payments.data || []) {
+    if (payment.currency !== 'SAR' || !payment.gateway || !String(payment.gateway).trim()
+      || !payment.gateway_reference || !String(payment.gateway_reference).trim() || !payment.paid_at) continue;
+
+    const amount = Number(payment.amount) || 0;
+    const delta = ['deposit', 'balance', 'full'].includes(payment.payment_type) && payment.status === 'paid'
+      ? amount
+      : payment.payment_type === 'refund' && ['paid', 'refunded'].includes(payment.status)
+        ? -amount
+        : 0;
+    paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + delta);
+  }
+
+  const enrichedActiveOrders = (activeOrders.data || []).map(order => {
+    const netPaid = Math.max(0, Math.round((paidByOrder.get(order.id) || 0) * 100) / 100);
+    return {
+      ...order,
+      verified_paid: netPaid,
+      outstanding_balance: Math.max(0, Math.round((Number(order.subtotal) - netPaid) * 100) / 100)
+    };
+  });
+
   return {
     providers: providers.data || [],
     services: services.data || [],
     orders: orders.data || [],
-    activeOrders: activeOrders.data || []
+    activeOrders: enrichedActiveOrders
   };
 }
 
