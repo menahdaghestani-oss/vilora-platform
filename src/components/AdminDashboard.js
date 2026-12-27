@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt } from '../services/adminOrderService';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt, getDepositReceiptUrl } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
 
@@ -70,6 +70,18 @@ export default function AdminDashboard() {
         finally { setBusyId(null); }
       }}
     ]);
+  }
+
+  async function openReceipt(order) {
+    setBusyId(order.id);
+    try {
+      const url = await getDepositReceiptUrl(order);
+      await Linking.openURL(url);
+    } catch(error) {
+      Alert.alert('تعذر فتح الإيصال', error.message);
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function registerReceipt(order) {
@@ -170,7 +182,8 @@ export default function AdminDashboard() {
           <Text style={styles.detail}>الهاتف: {order.customer_phone} · العربون: {money(order.deposit)}</Text>
           <Text style={styles.detail}>بداية المهلة: {dateLabel(order.hold_started_at)}</Text>
           <Text style={styles.detail}>نهاية مهلة دفع العربون: {dateLabel(order.hold_expires_at)}</Text>
-          <Field label="وقت وصول الإيصال على واتساب" value={receiptAt[order.id]||''} onChangeText={v=>setReceiptAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
+          <Action title="فتح صورة الإيصال المرفوعة بشكل آمن" secondary onPress={()=>openReceipt(order)} disabled={!!busyId}/>
+          <Field label="وقت وصول الإيصال (واتساب أو التطبيق)" value={receiptAt[order.id]||''} onChangeText={v=>setReceiptAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
           <Action title="تسجيل الإيصال وبدء مهلة 24 ساعة" onPress={()=>registerReceipt(order)} disabled={!!busyId}/>
         </View>)}
       <Text style={styles.note}>سجّلي وقت وصول الرسالة الفعلي، وليس وقت إدخالها في اللوحة. قاعدة البيانات ترفض الإيصال إذا وصل بعد انتهاء مهلة العربون البالغة 12 ساعة.</Text>
