@@ -115,6 +115,8 @@ export default function App() {
   const [authMessage, setAuthMessage] = useState('');
   const [authMessageType, setAuthMessageType] = useState('info');
   const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
+  const [awaitingPhoneConfirmation, setAwaitingPhoneConfirmation] = useState(false);
+  const [phoneOtp, setPhoneOtp] = useState('');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -435,11 +437,9 @@ export default function App() {
         setAuthMessageType('success');
         setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك.');
       } else {
-        setAuthMode('login');
-        setEmail('');
-        setPassword('');
+        setAwaitingPhoneConfirmation(true);
         setAuthMessageType('success');
-        setAuthMessage('أرسلنا رمز تحقق إلى رقم جوالك. أدخلي الرمز في خطوة التحقق ثم سجّلي الدخول.');
+        setAuthMessage('أرسلنا رمز تحقق إلى رقم جوالك. أدخلي الرمز أدناه لتفعيل الحساب.');
       }
     } catch (error) {
       setAuthMessageType('error');
@@ -451,6 +451,56 @@ export default function App() {
       } else {
         setAuthMessage(authErrorMessage(error));
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyPhoneCode() {
+    const normalizedPhone = normalizeSaudiPhone(phone);
+    if (!normalizedPhone || !/^\\d{6}$/.test(phoneOtp.trim())) {
+      setAuthMessageType('error');
+      setAuthMessage('أدخلي رمز التحقق المكوّن من 6 أرقام.');
+      return;
+    }
+    setBusy(true);
+    setAuthMessageType('info');
+    setAuthMessage('جارٍ التحقق من الرمز...');
+    try {
+      const { data, error } = await supabase.auth.verifyOtp({
+        phone: normalizedPhone,
+        token: phoneOtp.trim(),
+        type: 'sms'
+      });
+      if (error) throw error;
+      if (!data?.session) throw new Error('تم التحقق لكن لم تُنشأ جلسة دخول. حاولي تسجيل الدخول برقم الجوال.');
+      setSession(data.session);
+      setAwaitingPhoneConfirmation(false);
+      setPhoneOtp('');
+      setAuthMessageType('success');
+      setAuthMessage('تم تأكيد رقم جوالك وإنشاء حسابك بنجاح.');
+    } catch (error) {
+      setAuthMessageType('error');
+      setAuthMessage(authErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendPhoneCode() {
+    const normalizedPhone = normalizeSaudiPhone(phone);
+    if (!normalizedPhone) return;
+    setBusy(true);
+    setAuthMessageType('info');
+    setAuthMessage('جارٍ إعادة إرسال رمز التحقق...');
+    try {
+      const { error } = await supabase.auth.resend({ type: 'sms', phone: normalizedPhone });
+      if (error) throw error;
+      setAuthMessageType('success');
+      setAuthMessage('تم طلب إرسال رمز جديد إلى جوالك.');
+    } catch (error) {
+      setAuthMessageType('error');
+      setAuthMessage(authErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -638,11 +688,21 @@ export default function App() {
                 </View>
               ) : null}
 
-              <Button
-                title={authMode === 'signup' ? 'إنشاء الحساب' : 'تسجيل الدخول'}
-                onPress={authMode === 'signup' ? signUp : signIn}
-                loading={busy}
-              />
+              {awaitingPhoneConfirmation ? (
+                <>
+                  <Field label="رمز التحقق المرسل إلى الجوال" value={phoneOtp} onChangeText={setPhoneOtp} placeholder="••••••" keyboardType="number-pad" />
+                  <Button title="تأكيد رقم الجوال" onPress={verifyPhoneCode} loading={busy} />
+                  <TouchableOpacity onPress={resendPhoneCode} disabled={busy} style={{ alignItems: 'center', paddingVertical: 10 }}>
+                    <Text style={styles.refreshText}>إعادة إرسال رمز التحقق</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <Button
+                  title={authMode === 'signup' ? 'إنشاء الحساب' : 'تسجيل الدخول'}
+                  onPress={authMode === 'signup' ? signUp : signIn}
+                  loading={busy}
+                />
+              )}
               {awaitingEmailConfirmation && authMode === 'login' ? (
                 <TouchableOpacity onPress={resendConfirmationEmail} disabled={busy} style={{ alignItems: 'center', paddingVertical: 10 }}>
                   <Text style={styles.refreshText}>إعادة إرسال رسالة التأكيد</Text>
