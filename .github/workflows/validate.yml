@@ -1,0 +1,30 @@
+name: VILORA validation
+
+on:
+  push:
+    branches:
+      - work/vilora-professional-build
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  expo-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check Expo package compatibility
+        run: npx expo install --check
+      - name: Run Expo diagnostics
+        run: npx expo-doctor
+      - name: Bundle Android app
+        run: npx expo export --platform android --output-dir dist-android
