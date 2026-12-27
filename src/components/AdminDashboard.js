@@ -36,7 +36,16 @@ export default function AdminDashboard() {
       const overview = await getAdminOverview();
       setAuthorized(true);
       setData(overview);
-    } catch(error) { Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.'); }
+    } catch(error) {
+      setAuthorized(false);
+      const silentAccessMessages = [
+        'هذه الخدمة مخصصة لإدارة VILORA فقط.',
+        'سجّلي الدخول أولاً.'
+      ];
+      if (!silentAccessMessages.includes(error.message)) {
+        Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.');
+      }
+    }
     finally { setLoading(false); }
   },[]);
   useEffect(() => { load(); },[load]);
