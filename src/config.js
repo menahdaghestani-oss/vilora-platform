@@ -1,4 +1,3 @@
-
 export const APP_CONFIG = {
   name: 'VILORA',
   fullName: 'VILORA Events',
@@ -36,7 +35,7 @@ export const APP_CONFIG = {
     tablet: true
   },
 
-  demoMode: true
+  demoMode: false
 };
 
 export const WHATSAPP = {
