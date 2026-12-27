@@ -377,6 +377,7 @@ export default function App() {
         email: email.trim(),
         password,
         options: {
+          emailRedirectTo: 'https://vilora-navy.vercel.app',
           data: {
             full_name: name.trim(),
             phone: phone.trim()
