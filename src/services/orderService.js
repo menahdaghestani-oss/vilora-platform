@@ -158,7 +158,7 @@ export async function uploadPaymentReceipt(orderId, asset) {
   const mimeType = String(asset.mimeType || 'image/jpeg').toLowerCase();
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
   if (!allowedTypes.includes(mimeType)) {
-    throw new Error('الصيغ المدعومة حالياً: JPG وPNG وWEBP.');
+    throw new Error('الصيغ المدعومة حالياً: JPG وPNG وWEBP وHEIC.');
   }
   if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
     throw new Error('حجم الإيصال أكبر من 5 ميغابايت.');
