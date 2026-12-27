@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { supabase } from '../lib/supabase';
 import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
@@ -20,14 +21,21 @@ function money(value) { const n=Number(value); return Number.isFinite(n) ? n.toL
 export default function AdminDashboard() {
   const [data,setData] = useState({ providers:[], services:[], orders:[] });
   const [loading,setLoading] = useState(true);
+  const [authorized,setAuthorized] = useState(false);
   const [busyId,setBusyId] = useState(null);
   const [reference,setReference] = useState({});
   const [transferAt,setTransferAt] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await getAdminOverview()); }
-    catch(error) { Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.'); }
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { setAuthorized(false); return; }
+      const { data: profile, error } = await supabase.from('profiles').select('role').eq('id',user.id).maybeSingle();
+      if (error || profile?.role !== 'admin') { setAuthorized(false); return; }
+      setAuthorized(true);
+      setData(await getAdminOverview());
+    } catch(error) { Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.'); }
     finally { setLoading(false); }
   },[]);
   useEffect(() => { load(); },[load]);
@@ -70,6 +78,7 @@ export default function AdminDashboard() {
     ]);
   }
 
+  if(!authorized && !loading) return null;
   if(loading) return <View style={styles.card}><ActivityIndicator color={C.burgundy}/><Text style={styles.muted}>جارٍ تحميل لوحة الإدارة...</Text></View>;
 
   return <View style={styles.card}>
