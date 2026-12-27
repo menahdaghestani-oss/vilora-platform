@@ -156,7 +156,7 @@ export async function uploadPaymentReceipt(orderId, asset) {
 
   if (!asset?.uri) throw new Error('لم يتم اختيار صورة الإيصال.');
   const mimeType = String(asset.mimeType || 'image/jpeg').toLowerCase();
-  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
   if (!allowedTypes.includes(mimeType)) {
     throw new Error('الصيغ المدعومة حالياً: JPG وPNG وWEBP.');
   }
