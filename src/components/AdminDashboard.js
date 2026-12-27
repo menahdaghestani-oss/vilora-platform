@@ -182,8 +182,7 @@ export default function AdminDashboard() {
           <Text style={styles.detail}>الهاتف: {order.customer_phone} · العربون: {money(order.deposit)}</Text>
           <Text style={styles.detail}>بداية المهلة: {dateLabel(order.hold_started_at)}</Text>
           <Text style={styles.detail}>نهاية مهلة دفع العربون: {dateLabel(order.hold_expires_at)}</Text>
-          <Action title="فتح صورة الإيصال المرفوعة بشكل آمن" secondary onPress={()=>openReceipt(order)} disabled={!!busyId}/>
-          <Field label="وقت وصول الإيصال (واتساب أو التطبيق)" value={receiptAt[order.id]||''} onChangeText={v=>setReceiptAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
+          <Field label="وقت وصول الإيصال عبر واتساب" value={receiptAt[order.id]||''} onChangeText={v=>setReceiptAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
           <Action title="تسجيل الإيصال وبدء مهلة 24 ساعة" onPress={()=>registerReceipt(order)} disabled={!!busyId}/>
         </View>)}
       <Text style={styles.note}>سجّلي وقت وصول الرسالة الفعلي، وليس وقت إدخالها في اللوحة. قاعدة البيانات ترفض الإيصال إذا وصل بعد انتهاء مهلة العربون البالغة 12 ساعة.</Text>
@@ -200,12 +199,13 @@ export default function AdminDashboard() {
           <Text style={styles.detail}>العربون المطلوب: {money(order.deposit)}</Text>
           <Text style={styles.detail}>استلام الإيصال: {dateLabel(order.receipt_received_at)}</Text>
           <Text style={styles.detail}>آخر مهلة للمراجعة: {dateLabel(order.review_deadline_at)}</Text>
+          <Action title="فتح صورة الإيصال المرفوعة بشكل آمن" secondary onPress={()=>openReceipt(order)} disabled={!!busyId}/>
           <Field label="مرجع التحويل البنكي" value={reference[order.id]||''} onChangeText={v=>setReference(prev=>({...prev,[order.id]:v}))} placeholder="رقم العملية البنكية"/>
           <Field label="وقت التحويل (ISO)" value={transferAt[order.id]||''} onChangeText={v=>setTransferAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
           <Action title="تحقق من التحويل وأكد الحجز" onPress={()=>verify(order)} disabled={!!busyId}/>
         </View>)}
     </View>
-    <Text style={styles.note}>تنبيه: مراجعة الإيصال والتحقق من التحويل تتم يدوياً من الإدارة. هذه الشاشة لا تقرأ صور الإيصالات تلقائياً ولا تتصل بالبنك.</Text>
+    <Text style={styles.note}>تنبيه: مراجعة الإيصال والتحقق من التحويل تتم يدوياً من الإدارة. يمكن فتح صورة الإيصال الخاصة بالحجز عبر رابط مؤقت وآمن؛ التحقق من التحويل ما زال يدوياً ولا توجد وصلة مباشرة بالبنك.</Text>
   </View>;
 }
 
