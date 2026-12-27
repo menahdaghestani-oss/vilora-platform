@@ -114,6 +114,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState('signup');
   const [authMessage, setAuthMessage] = useState('');
   const [authMessageType, setAuthMessageType] = useState('info');
+  const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -339,8 +340,40 @@ export default function App() {
         throw new Error('لم يتم إنشاء جلسة دخول. تحققي من تأكيد البريد الإلكتروني.');
       }
       setSession(data.session);
+      setAwaitingEmailConfirmation(false);
       setAuthMessageType('success');
       setAuthMessage('تم تسجيل الدخول بنجاح.');
+    } catch (error) {
+      setAuthMessageType('error');
+      setAuthMessage(authErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendConfirmationEmail() {
+    if (!supabaseConfigured || !supabase) {
+      setAuthMessageType('error');
+      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
+      return;
+    }
+    if (!email.trim()) {
+      setAuthMessageType('error');
+      setAuthMessage('أدخلي البريد الإلكتروني أولاً لإعادة إرسال رسالة التأكيد.');
+      return;
+    }
+    setBusy(true);
+    setAuthMessageType('info');
+    setAuthMessage('جارٍ إعادة إرسال رسالة التأكيد...');
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: 'https://vilora-navy.vercel.app' }
+      });
+      if (error) throw error;
+      setAuthMessageType('success');
+      setAuthMessage('أعدنا إرسال رسالة التأكيد. افتحي أحدث رسالة وصلتك، ثم اضغطي رابط التأكيد.');
     } catch (error) {
       setAuthMessageType('error');
       setAuthMessage(authErrorMessage(error));
@@ -393,6 +426,7 @@ export default function App() {
         setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك بنجاح.');
       } else {
         setAuthMode('login');
+        setAwaitingEmailConfirmation(true);
         setPassword('');
         setAuthMessageType('success');
         setAuthMessage('تم إرسال طلب إنشاء الحساب. افتحي رسالة التأكيد التي وصلتك إلى بريدك الإلكتروني، ثم عودي وسجّلي الدخول.');
@@ -590,6 +624,11 @@ export default function App() {
                 onPress={authMode === 'signup' ? signUp : signIn}
                 loading={busy}
               />
+              {awaitingEmailConfirmation && authMode === 'login' ? (
+                <TouchableOpacity onPress={resendConfirmationEmail} disabled={busy} style={{ alignItems: 'center', paddingVertical: 10 }}>
+                  <Text style={styles.refreshText}>إعادة إرسال رسالة التأكيد</Text>
+                </TouchableOpacity>
+              ) : null}
               <Text style={styles.authHint}>
                 {authMode === 'signup'
                   ? 'سيُطلب منك تأكيد البريد الإلكتروني إذا كان تأكيد الحساب مفعّلاً.'
