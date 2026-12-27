@@ -15,7 +15,7 @@ import {
   getMyProviderAccount,
   getMyProviderServices
 } from '../services/providerservice';
-import { createServiceSlot } from '../services/availabilityService';
+import { createServiceSlot, updateSlotStatus } from '../services/availabilityService';
 
 const C = {
   wine: '#451426', burgundy: '#681D35', gold: '#D2B78D',
@@ -153,6 +153,15 @@ export default function ProviderDashboard() {
     } finally { setBusy(false); }
   }
 
+  async function toggleSlot(slot) {
+    setBusy(true);
+    try {
+      await updateSlotStatus({ slotId: slot.id, status: slot.status === 'open' ? 'closed' : 'open' });
+      await loadSlots(slot.service_id);
+    } catch (error) {
+      Alert.alert('تعذر تحديث الموعد', error.message || 'حاولي مرة أخرى.');
+    } finally { setBusy(false); }
+  }
   async function submitSlot() {
     if (!selectedService || !slotStart.trim() || !slotEnd.trim()) {
       Alert.alert('بيانات ناقصة', 'اختاري خدمة وأدخلي وقت البداية والنهاية.');
@@ -256,6 +265,9 @@ export default function ProviderDashboard() {
                       <View key={slot.id} style={styles.slot}>
                         <Text style={styles.detail}>{localDateTime(slot.starts_at)} — {localDateTime(slot.ends_at)}</Text>
                         <Text style={styles.muted}>السعة: {slot.reserved_count}/{slot.capacity} · {slot.status === 'open' ? 'مفتوح' : 'مغلق'}</Text>
+                        <TouchableOpacity onPress={() => toggleSlot(slot)} disabled={busy} style={styles.slotAction}>
+                          <Text style={styles.slotActionText}>{slot.status === 'open' ? 'إغلاق الموعد' : 'إعادة فتح الموعد'}</Text>
+                        </TouchableOpacity>
                       </View>
                     ))
                   }
@@ -300,5 +312,7 @@ const styles = StyleSheet.create({
   selected: { borderColor: C.burgundy, borderWidth: 2 },
   serviceName: { color: C.wine, fontWeight: '900', textAlign: 'right' },
   slot: { padding: 11, borderRadius: 10, backgroundColor: C.ivory, marginTop: 8 },
+  slotAction: { alignSelf: 'flex-end', borderWidth: 1, borderColor: C.burgundy, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 10, marginTop: 8 },
+  slotActionText: { color: C.burgundy, fontWeight: '800', fontSize: 12 },
   detail: { color: C.ink, textAlign: 'right', lineHeight: 22 }
 });
