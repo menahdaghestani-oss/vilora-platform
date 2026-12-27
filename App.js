@@ -312,6 +312,15 @@ export default function App() {
     return message || 'حدث خطأ غير متوقع. حاولي مرة أخرى.';
   }
 
+  function normalizeSaudiPhone(value) {
+    const digits = String(value || '').replace(/[^0-9+]/g, '');
+    if (/^05\\d{8}$/.test(digits)) return '+966' + digits.slice(1);
+    if (/^5\\d{8}$/.test(digits)) return '+966' + digits;
+    if (/^9665\\d{8}$/.test(digits)) return '+' + digits;
+    if (/^\\+9665\\d{8}$/.test(digits)) return digits;
+    return '';
+  }
+
   async function signIn() {
     if (!supabaseConfigured || !supabase) {
       setAuthMessageType('error');
@@ -319,26 +328,24 @@ export default function App() {
       return;
     }
 
-    if (!email.trim() || !password) {
+    const normalizedPhone = normalizeSaudiPhone(phone);
+    const isLegacyEmail = email.trim().includes('@');
+    if ((!normalizedPhone && !isLegacyEmail) || !password) {
       setAuthMessageType('error');
-      setAuthMessage('أدخلي البريد الإلكتروني وكلمة المرور أولاً.');
+      setAuthMessage('أدخلي رقم الجوال السعودي وكلمة المرور. ويمكن استخدام بريد الحساب السابق مؤقتاً.');
       return;
     }
 
     setBusy(true);
     setAuthMessageType('info');
     setAuthMessage('جارٍ التحقق من بيانات الدخول...');
-
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password
-      });
-
+      const credentials = isLegacyEmail
+        ? { email: email.trim(), password }
+        : { phone: normalizedPhone, password };
+      const { data, error } = await supabase.auth.signInWithPassword(credentials);
       if (error) throw error;
-      if (!data?.session) {
-        throw new Error('لم يتم إنشاء جلسة دخول. تحققي من تأكيد البريد الإلكتروني.');
-      }
+      if (!data?.session) throw new Error('لم يتم إنشاء جلسة دخول. تحققي من تأكيد الحساب.');
       setSession(data.session);
       setAwaitingEmailConfirmation(false);
       setAuthMessageType('success');
@@ -389,51 +396,61 @@ export default function App() {
       return;
     }
 
-    if (!name.trim() || !phone.trim()) {
+    const normalizedPhone = normalizeSaudiPhone(phone);
+    if (!name.trim() || !normalizedPhone) {
       setAuthMessageType('error');
-      setAuthMessage('أدخلي الاسم الكامل ورقم الهاتف لإكمال إنشاء الحساب.');
+      setAuthMessage('أدخلي الاسم الكامل ورقم جوال سعودي صحيح يبدأ بـ 05.');
       return;
     }
-
-    if (!email.trim() || password.length < 8) {
+    if (password.length < 8) {
       setAuthMessageType('error');
-      setAuthMessage('أدخلي بريداً إلكترونياً صحيحاً وكلمة مرور من 8 أحرف على الأقل.');
+      setAuthMessage('كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.');
+      return;
+    }
+    if (email.trim() && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+      setAuthMessageType('error');
+      setAuthMessage('صيغة البريد الإلكتروني غير صحيحة، أو اتركيه فارغاً لأنه اختياري.');
       return;
     }
 
     setBusy(true);
     setAuthMessageType('info');
-    setAuthMessage('جارٍ إرسال طلب إنشاء الحساب إلى VILORA...');
-
+    setAuthMessage('جارٍ إنشاء حسابك باستخدام رقم الجوال...');
     try {
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        phone: normalizedPhone,
         password,
         options: {
-          emailRedirectTo: 'https://vilora-navy.vercel.app',
           data: {
             full_name: name.trim(),
-            phone: phone.trim()
+            phone: normalizedPhone,
+            email_optional: email.trim() || null
           }
         }
       });
-
       if (error) throw error;
 
       if (data?.session) {
         setSession(data.session);
         setAuthMessageType('success');
-        setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك بنجاح.');
+        setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك.');
       } else {
         setAuthMode('login');
-        setAwaitingEmailConfirmation(true);
+        setEmail('');
         setPassword('');
         setAuthMessageType('success');
-        setAuthMessage('تم إرسال طلب إنشاء الحساب. افتحي رسالة التأكيد التي وصلتك إلى بريدك الإلكتروني، ثم عودي وسجّلي الدخول.');
+        setAuthMessage('أرسلنا رمز تحقق إلى رقم جوالك. أدخلي الرمز في خطوة التحقق ثم سجّلي الدخول.');
       }
     } catch (error) {
       setAuthMessageType('error');
-      setAuthMessage(authErrorMessage(error));
+      const message = String(error?.message || '');
+      if (/phone.*(disabled|not enabled)|sms.*(provider|configured)/i.test(message)) {
+        setAuthMessage('تسجيل الجوال يحتاج تفعيل مزوّد رسائل SMS في إعدادات Supabase قبل إرسال رمز التحقق.');
+      } else if (/rate limit/i.test(message)) {
+        setAuthMessage('تم تجاوز حد إرسال رموز التحقق مؤقتاً. انتظري قبل طلب رمز جديد.');
+      } else {
+        setAuthMessage(authErrorMessage(error));
+      }
     } finally {
       setBusy(false);
     }
@@ -600,13 +617,15 @@ export default function App() {
                 </TouchableOpacity>
               </View>
 
-              {authMode === 'signup' && (
+              {authMode === 'signup' ? (
                 <>
                   <Field label="الاسم الكامل" value={name} onChangeText={setName} placeholder="الاسم الكامل" />
-                  <Field label="رقم الهاتف" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
+                  <Field label="رقم الجوال" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
+                  <Field label="البريد الإلكتروني (اختياري)" value={email} onChangeText={setEmail} placeholder="name@example.com — يمكنك تركه فارغاً" keyboardType="email-address" />
                 </>
+              ) : (
+                <Field label="رقم الجوال" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
               )}
-              <Field label="البريد الإلكتروني" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" />
               <Field label="كلمة المرور" value={password} onChangeText={setPassword} placeholder={authMode === 'signup' ? '8 أحرف على الأقل' : 'كلمة المرور'} secureTextEntry />
 
               {authMessage ? (
@@ -631,8 +650,8 @@ export default function App() {
               ) : null}
               <Text style={styles.authHint}>
                 {authMode === 'signup'
-                  ? 'سيُطلب منك تأكيد البريد الإلكتروني إذا كان تأكيد الحساب مفعّلاً.'
-                  : 'إذا لم يكن لديك حساب، اختاري «حساب جديد».'}
+                  ? 'سنرسل رمز تحقق إلى رقم جوالك. البريد الإلكتروني اختياري.'
+                  : 'الدخول برقم الجوال وكلمة المرور. للحساب السابق المرتبط بالبريد، يمكن إدخال البريد مؤقتاً.'}
               </Text>
             </View>
           ) : (
