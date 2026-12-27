@@ -187,6 +187,12 @@ export default function CustomerOrders() {
                   </TouchableOpacity>
                 </View>
               )}
+              {order.hold_status === 'expired' && order.status !== 'cancelled' && (
+                <View style={styles.receiptBox}>
+                  <Text style={styles.receiptTitle}>انتهت مهلة دفع العربون</Text>
+                  <Text style={styles.receiptHint}>انتهت مهلة الـ12 ساعة ولم يعد رفع الإيصال متاحاً لهذا الطلب. ستراجع الإدارة توفر الموعد قبل إصدار مهلة دفع جديدة؛ لا تحوّلي مبلغاً جديداً قبل استلام تأكيد منها.</Text>
+                </View>
+              )}
               {order.hold_status === 'receipt_submitted' && (
                 <View style={styles.receiptBox}>
                   <Text style={styles.receiptTitle}>الإيصال قيد مراجعة الإدارة</Text>
