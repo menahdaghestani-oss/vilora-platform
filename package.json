@@ -19,6 +19,6 @@
     "expo-image-picker": "~59.0.0",
     "babel-preset-expo": "~59.0.0",
     "react-dom": "19.3.0",
-    "react-native-web": "~0.21.0"
+    "react-native-web": "0.22.0"
   }
 }
