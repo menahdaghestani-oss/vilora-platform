@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt, getDepositReceiptUrl, setOrderDeposit } from '../services/adminOrderService';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt, getDepositReceiptUrl, setOrderDeposit, verifyBalanceTransfer } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
 
@@ -26,6 +26,9 @@ export default function AdminDashboard() {
   const [transferAt,setTransferAt] = useState({});
   const [receiptAt,setReceiptAt] = useState({});
   const [depositAmount,setDepositAmount] = useState({});
+  const [balanceAmount,setBalanceAmount] = useState({});
+  const [balanceReference,setBalanceReference] = useState({});
+  const [balanceTransferAt,setBalanceTransferAt] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,6 +71,32 @@ export default function AdminDashboard() {
           await load();
           Alert.alert('اكتمل الطلب', 'تم إكمال الطلب وإضافة '+(result.points_awarded||0)+' نقطة ولاء.');
         } catch(error) { Alert.alert('لم يكتمل الطلب',error.message); }
+        finally { setBusyId(null); }
+      }}
+    ]);
+  }
+
+  async function recordBalanceTransfer(order) {
+    const amount=String(balanceAmount[order.id]||'').trim();
+    const ref=String(balanceReference[order.id]||'').trim();
+    const at=String(balanceTransferAt[order.id]||'').trim();
+    if(!amount || !Number.isFinite(Number(amount)) || Number(amount)<=0 || Number(amount)>Number(order.outstanding_balance)) {
+      Alert.alert('مبلغ الدفعة غير صحيح','أدخلي مبلغاً أكبر من صفر ولا يتجاوز الرصيد المتبقي '+money(order.outstanding_balance)+'.');
+      return;
+    }
+    if(!ref || !at) {
+      Alert.alert('بيانات التحويل ناقصة','أدخلي مرجع التحويل ووقت التحويل الفعلي بعد مراجعة كشف البنك.');
+      return;
+    }
+    Alert.alert('تسجيل دفعة الرصيد','سيتم تسجيل '+money(amount)+' كدفعة بنكية موثقة لهذا الحجز.',[
+      {text:'رجوع',style:'cancel'},
+      {text:'تأكيد تسجيل الدفعة',onPress:async()=>{
+        setBusyId(order.id);
+        try {
+          await verifyBalanceTransfer({orderId:order.id,amount,reference:ref,transferAt:at});
+          await load();
+          Alert.alert('تم تسجيل الدفعة','تم تحديث الرصيد المتبقي للحجز.');
+        } catch(error) { Alert.alert('تعذر تسجيل الدفعة',error.message); }
         finally { setBusyId(null); }
       }}
     ]);
@@ -189,9 +218,16 @@ export default function AdminDashboard() {
           <Text style={styles.detail}>رقم الطلب: {order.id}</Text>
           <Text style={styles.detail}>التاريخ: {dateLabel(order.event_date)} · {order.city}</Text>
           <Text style={styles.detail}>الإجمالي: {money(order.subtotal)} · الحالة: {order.status==='confirmed'?'مؤكد':'قيد التنفيذ'}</Text>
-          <Action title="إكمال الطلب وإضافة نقاط الولاء" onPress={()=>completeOrder(order)} disabled={!!busyId}/>
+          <Text style={styles.detail}>المدفوع الموثق: {money(order.verified_paid)} · المتبقي: {money(order.outstanding_balance)}</Text>
+          {order.outstanding_balance > 0.009 ? <>
+            <Field label="مبلغ الدفعة المتبقية" value={balanceAmount[order.id]||''} onChangeText={v=>setBalanceAmount(prev=>({...prev,[order.id]:v}))} placeholder={String(order.outstanding_balance)} keyboardType="decimal-pad"/>
+            <Field label="مرجع التحويل البنكي" value={balanceReference[order.id]||''} onChangeText={v=>setBalanceReference(prev=>({...prev,[order.id]:v}))} placeholder="رقم العملية البنكية"/>
+            <Field label="وقت التحويل الفعلي (ISO)" value={balanceTransferAt[order.id]||''} onChangeText={v=>setBalanceTransferAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
+            <Action title="تسجيل دفعة الرصيد" onPress={()=>recordBalanceTransfer(order)} disabled={!!busyId}/>
+          </> : <Text style={styles.note}>تم سداد كامل المبلغ وفق الدفعات الموثقة.</Text>}
+          <Action title="إكمال الطلب وإضافة نقاط الولاء" onPress={()=>completeOrder(order)} disabled={!!busyId || order.outstanding_balance > 0.009}/>
         </View>)}
-      <Text style={styles.note}>لا يمكن إكمال الطلب إلا بعد أن يتحقق النظام من سداد كامل المبلغ. عند الإكمال تُحتسب نقطة ولاء واحدة لكل 15 ريالاً مدفوعاً، مرة واحدة فقط.</Text>
+      <Text style={styles.note}>تُحسب الدفعات من سجل التحويلات الموثقة فقط. لا يتاح إكمال الطلب قبل سداد الرصيد كاملاً؛ بعدها تُحتسب نقطة لكل 15 ريالاً مدفوعاً مرة واحدة فقط.</Text>
     </View>
 
     <View style={styles.section}>
