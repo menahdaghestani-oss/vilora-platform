@@ -61,6 +61,24 @@ export async function getAdminOverview() {
   };
 }
 
+export async function setOrderDeposit(orderId, amount) {
+  await requireAdmin();
+  const numericAmount = Number(amount);
+  if (!orderId || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+    throw new Error('أدخلي مبلغ عربون صحيحاً.');
+  }
+
+  const { data, error } = await supabase.rpc('set_vilora_order_deposit', {
+    p_order_id: orderId,
+    p_deposit: numericAmount
+  });
+  if (error) throw new Error('تعذر تحديد العربون وحجز السعة: ' + error.message);
+  if (!data?.success || data?.hold_status !== 'awaiting_deposit') {
+    throw new Error('لم يؤكد النظام بدء مهلة العربون.');
+  }
+  return data;
+}
+
 export async function reviewProvider(providerId, status) {
   await requireAdmin();
   if (!providerId) throw new Error('رقم مقدم الخدمة غير صالح.');
