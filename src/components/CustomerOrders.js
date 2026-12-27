@@ -87,7 +87,7 @@ export default function CustomerOrders() {
         mediaTypes: ['images'],
         allowsEditing: false,
         allowsMultipleSelection: false,
-        quality: 1,
+        quality: 0.85,
         exif: false
       });
       if (result.canceled || !result.assets?.length) return;
@@ -174,7 +174,7 @@ export default function CustomerOrders() {
               {order.hold_status === 'awaiting_deposit' && (
                 <View style={styles.receiptBox}>
                   <Text style={styles.receiptTitle}>إيصال تحويل العربون</Text>
-                  <Text style={styles.receiptHint}>ارفعي صورة واضحة للإيصال (JPG أو PNG أو WEBP، حتى 5 ميغابايت). لن يصبح الحجز مؤكداً إلا بعد مراجعة الإدارة.</Text>
+                  <Text style={styles.receiptHint}>ارفعي صورة واضحة للإيصال (JPG أو PNG أو WEBP أو HEIC، حتى 5 ميغابايت). لن يصبح الحجز مؤكداً إلا بعد مراجعة الإدارة.</Text>
                   <Text style={styles.receiptHint}>تنتهي مهلة دفع العربون: {order.hold_expires_at ? new Date(order.hold_expires_at).toLocaleString('ar-SA', { timeZone:'Asia/Riyadh' }) : 'حسب تفاصيل الحجز'}</Text>
                   <TouchableOpacity
                     style={styles.uploadButton}
