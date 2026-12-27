@@ -19,6 +19,7 @@ import { supabase, supabaseConfigured } from './src/lib/supabase';
 import { createBookingRequest } from './src/services/bookingService';
 import { getPublishedServices } from './src/services/catalogservice';
 import { getAvailableSlots } from './src/services/availabilityService';
+import CustomerOrders from './src/components/CustomerOrders';
 
 const C = {
   wine: '#451426',
@@ -638,6 +639,8 @@ export default function App() {
                   إرسال الطلب لا يعني تأكيد الحجز. يصبح الحجز مؤكداً بعد مراجعة الطلب والتحقق من التوافر واستيفاء شروط الدفع.
                 </Text>
               </View>
+
+              <CustomerOrders />
 
               <Button title="تسجيل الخروج" onPress={signOut} loading={busy} secondary />
             </>
