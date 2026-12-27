@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder } from '../services/adminOrderService';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
 
@@ -24,6 +24,7 @@ export default function AdminDashboard() {
   const [busyId,setBusyId] = useState(null);
   const [reference,setReference] = useState({});
   const [transferAt,setTransferAt] = useState({});
+  const [receiptAt,setReceiptAt] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,6 +67,23 @@ export default function AdminDashboard() {
           await load();
           Alert.alert('اكتمل الطلب', 'تم إكمال الطلب وإضافة '+(result.points_awarded||0)+' نقطة ولاء.');
         } catch(error) { Alert.alert('لم يكتمل الطلب',error.message); }
+        finally { setBusyId(null); }
+      }}
+    ]);
+  }
+
+  async function registerReceipt(order) {
+    const at=String(receiptAt[order.id]||'').trim();
+    if(!at) { Alert.alert('وقت الاستلام مطلوب','أدخلي وقت وصول الإيصال الفعلي عبر واتساب.'); return; }
+    Alert.alert('تسجيل استلام الإيصال','سيبدأ النظام مهلة مراجعة الإدارة البالغة 24 ساعة من الوقت المدخل. تأكدي أنه وقت وصول الإيصال فعلياً.',[
+      {text:'رجوع',style:'cancel'},
+      {text:'تسجيل الإيصال',onPress:async()=>{
+        setBusyId(order.id);
+        try {
+          await registerDepositReceipt({orderId:order.id,receiptReceivedAt:at});
+          await load();
+          Alert.alert('تم التسجيل','تم تسجيل الإيصال وبدء مهلة المراجعة.');
+        } catch(error) { Alert.alert('تعذر التسجيل',error.message); }
         finally { setBusyId(null); }
       }}
     ]);
@@ -141,6 +159,21 @@ export default function AdminDashboard() {
           <Action title="إكمال الطلب وإضافة نقاط الولاء" onPress={()=>completeOrder(order)} disabled={!!busyId}/>
         </View>)}
       <Text style={styles.note}>لا يمكن إكمال الطلب إلا بعد أن يتحقق النظام من سداد كامل المبلغ. عند الإكمال تُحتسب نقطة ولاء واحدة لكل 15 ريالاً مدفوعاً، مرة واحدة فقط.</Text>
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>تسجيل إيصال وصل عبر واتساب</Text>
+      {data.orders.filter(x=>x.hold_status==='awaiting_deposit').length===0 ? <Text style={styles.muted}>لا توجد حجوزات تنتظر إيصال العربون حالياً.</Text> :
+        data.orders.filter(x=>x.hold_status==='awaiting_deposit').map(order=><View key={order.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{order.customer_name} · {order.event_type}</Text>
+          <Text style={styles.detail}>رقم الطلب: {order.id}</Text>
+          <Text style={styles.detail}>الهاتف: {order.customer_phone} · العربون: {money(order.deposit)}</Text>
+          <Text style={styles.detail}>بداية المهلة: {dateLabel(order.hold_started_at)}</Text>
+          <Text style={styles.detail}>نهاية مهلة دفع العربون: {dateLabel(order.hold_expires_at)}</Text>
+          <Field label="وقت وصول الإيصال على واتساب" value={receiptAt[order.id]||''} onChangeText={v=>setReceiptAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
+          <Action title="تسجيل الإيصال وبدء مهلة 24 ساعة" onPress={()=>registerReceipt(order)} disabled={!!busyId}/>
+        </View>)}
+      <Text style={styles.note}>سجّلي وقت وصول الرسالة الفعلي، وليس وقت إدخالها في اللوحة. قاعدة البيانات ترفض الإيصال إذا وصل بعد انتهاء مهلة العربون البالغة 12 ساعة.</Text>
     </View>
 
     <View style={styles.section}>
