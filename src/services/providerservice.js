@@ -197,3 +197,75 @@ export async function getMyProviderAccount() {
 
   return data || null;
 }
+
+
+// Services owned by the signed-in provider. RLS is the authority for ownership.
+export async function getMyProviderServices() {
+  requireDatabase();
+  const account = await getMyProviderAccount();
+  if (!account) return [];
+
+  const { data, error } = await supabase
+    .from('services')
+    .select('id, provider_id, name, category, description, base_price, city, is_published, is_demo, created_at')
+    .eq('provider_id', account.id)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('VILORA provider services error:', error);
+    throw new Error('تعذر تحميل خدمات نشاطك.');
+  }
+  return data || [];
+}
+
+// New listings remain unpublished until the VILORA team reviews them.
+export async function createProviderService({
+  name,
+  category,
+  description = '',
+  basePrice,
+  city
+} = {}) {
+  requireDatabase();
+  const account = await getMyProviderAccount();
+  if (!account || account.status !== 'approved') {
+    throw new Error('يجب اعتماد حساب مقدم الخدمة قبل إضافة الخدمات.');
+  }
+
+  const cleanName = cleanText(name);
+  const cleanCategory = cleanText(category);
+  const cleanCity = cleanText(city || account.city);
+  const cleanDescription = String(description ?? '').trim();
+  const price = Number(basePrice);
+
+  if (!cleanName || cleanName.length > 120 || !cleanCategory || cleanCategory.length > 80 || !cleanCity || cleanCity.length > 100) {
+    throw new Error('تحققي من اسم الخدمة والتصنيف والمدينة.');
+  }
+  if (cleanDescription.length > 2000) {
+    throw new Error('وصف الخدمة طويل جداً.');
+  }
+  if (!Number.isFinite(price) || price < 0 || price > 999999999) {
+    throw new Error('أدخلي سعراً أساسياً صحيحاً.');
+  }
+
+  const { data, error } = await supabase
+    .from('services')
+    .insert({
+      provider_id: account.id,
+      name: cleanName,
+      category: cleanCategory,
+      description: cleanDescription || null,
+      base_price: Math.round(price * 100) / 100,
+      city: cleanCity,
+      is_published: false,
+      is_demo: false
+    })
+    .select('id, provider_id, name, category, description, base_price, city, is_published, is_demo, created_at')
+    .single();
+
+  if (error) {
+    console.error('VILORA create provider service error:', error);
+    throw new Error('تعذر إضافة الخدمة. تأكدي من اعتماد حسابك.');
+  }
+  return data;
+}
