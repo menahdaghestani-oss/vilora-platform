@@ -188,7 +188,14 @@ export default function CustomerOrders() {
                 </View>
               )}
               {order.hold_status === 'receipt_submitted' && (
-                <Text style={styles.receiptHint}>تم تسجيل استلام الإيصال، وهو بانتظار مراجعة الإدارة.</Text>
+                <View style={styles.receiptBox}>
+                  <Text style={styles.receiptTitle}>الإيصال قيد مراجعة الإدارة</Text>
+                  <Text style={styles.receiptHint}>تم تسجيل استلام الإيصال بنجاح. لن يتأكد الحجز قبل مطابقة التحويل البنكي.</Text>
+                  <Text style={styles.receiptHint}>آخر موعد للمراجعة: {order.review_deadline_at ? new Date(order.review_deadline_at).toLocaleString('ar-SA', { timeZone:'Asia/Riyadh' }) : 'خلال 24 ساعة من استلام الإيصال'}</Text>
+                </View>
+              )}
+              {order.hold_status === 'verified' && (
+                <Text style={styles.receiptHint}>تم التحقق من العربون وتأكيد الحجز بنجاح.</Text>
               )}
               <Text style={styles.id}>رقم الطلب: {order.id}</Text>
               {canCancel && (
