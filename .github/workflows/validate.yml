@@ -27,3 +27,7 @@ jobs:
         run: npx expo-doctor
       - name: Bundle Android app
         run: npx expo export --platform android --output-dir dist-android
+      - name: Bundle iOS app
+        run: npx expo export --platform ios --output-dir dist-ios
+      - name: Bundle web app
+        run: npx expo export --platform web --output-dir dist-web
