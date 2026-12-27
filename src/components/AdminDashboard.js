@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer } from '../services/adminOrderService';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
 
@@ -18,7 +18,7 @@ function dateLabel(value) {
 function money(value) { const n=Number(value); return Number.isFinite(n) ? n.toLocaleString('en-US')+' ر.س' : '—'; }
 
 export default function AdminDashboard() {
-  const [data,setData] = useState({ providers:[], services:[], orders:[] });
+  const [data,setData] = useState({ providers:[], services:[], orders:[], activeOrders:[] });
   const [loading,setLoading] = useState(true);
   const [authorized,setAuthorized] = useState(false);
   const [busyId,setBusyId] = useState(null);
@@ -54,6 +54,21 @@ export default function AdminDashboard() {
     try { await reviewService(service.id,publish); await load(); Alert.alert('تم التحديث',publish?'تم نشر الخدمة للعملاء.':'تم إلغاء نشر الخدمة.'); }
     catch(error){Alert.alert('تعذر التنفيذ',error.message);}
     finally{setBusyId(null);}
+  }
+
+  async function completeOrder(order) {
+    Alert.alert('إكمال الطلب', 'سيتم فحص الدفعات المسجلة. إذا كان كامل المبلغ مسدداً، سيُغلق الطلب وتُضاف نقاط الولاء المستحقة. هل تريدين المتابعة؟', [
+      {text:'رجوع',style:'cancel'},
+      {text:'تأكيد الإكمال',onPress:async()=>{
+        setBusyId(order.id);
+        try {
+          const result=await completeAdminOrder(order.id);
+          await load();
+          Alert.alert('اكتمل الطلب', 'تم إكمال الطلب وإضافة '+(result.points_awarded||0)+' نقطة ولاء.');
+        } catch(error) { Alert.alert('لم يكتمل الطلب',error.message); }
+        finally { setBusyId(null); }
+      }}
+    ]);
   }
 
   async function verify(order) {
@@ -113,6 +128,19 @@ export default function AdminDashboard() {
           <Text style={styles.detail}>{item.description || 'لا يوجد وصف.'}</Text>
           <View style={styles.actions}><Action title="نشر الخدمة" onPress={()=>serviceAction(item,true)} disabled={!!busyId}/><Action title="إبقاء مخفية" secondary onPress={()=>serviceAction(item,false)} disabled={!!busyId}/></View>
         </View>)}
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>الحجوزات المؤكدة وقيد التنفيذ</Text>
+      {data.activeOrders.length===0 ? <Text style={styles.muted}>لا توجد حجوزات نشطة حالياً.</Text> :
+        data.activeOrders.map(order=><View key={order.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{order.customer_name} · {order.event_type}</Text>
+          <Text style={styles.detail}>رقم الطلب: {order.id}</Text>
+          <Text style={styles.detail}>التاريخ: {dateLabel(order.event_date)} · {order.city}</Text>
+          <Text style={styles.detail}>الإجمالي: {money(order.subtotal)} · الحالة: {order.status==='confirmed'?'مؤكد':'قيد التنفيذ'}</Text>
+          <Action title="إكمال الطلب وإضافة نقاط الولاء" onPress={()=>completeOrder(order)} disabled={!!busyId}/>
+        </View>)}
+      <Text style={styles.note}>لا يمكن إكمال الطلب إلا بعد أن يتحقق النظام من سداد كامل المبلغ. عند الإكمال تُحتسب نقطة ولاء واحدة لكل 15 ريالاً مدفوعاً، مرة واحدة فقط.</Text>
     </View>
 
     <View style={styles.section}>
