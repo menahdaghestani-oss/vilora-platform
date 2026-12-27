@@ -51,7 +51,10 @@ export async function getMyOrders({ status = null } = {}) {
       hold_status,
       hold_started_at,
       hold_expires_at,
-      receipt_received_at
+      receipt_received_at,
+      review_deadline_at,
+      transfer_at,
+      verified_at
     `)
     .eq('customer_id', user.id)
     .order('created_at', { ascending: false });
