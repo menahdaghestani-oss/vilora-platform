@@ -191,7 +191,15 @@ export async function uploadPaymentReceipt(orderId, asset) {
     throw new Error('تعذر رفع الإيصال. تأكدي أن مهلة العربون لم تنتهِ.');
   }
 
-  return { path: data.path };
+  const { data: submission, error: submissionError } = await supabase.rpc('submit_vilora_receipt', {
+    p_order_id: id
+  });
+  if (submissionError || !submission?.success || submission?.hold_status !== 'receipt_submitted') {
+    console.error('VILORA receipt submission:', submissionError);
+    throw new Error('تم رفع الصورة لكن تعذر تسجيل استلام الإيصال. تواصلي مع الإدارة قبل انتهاء مهلة العربون.');
+  }
+
+  return { path: data.path, submission };
 }
 
 // Customer cancellation is processed by the database transaction.
