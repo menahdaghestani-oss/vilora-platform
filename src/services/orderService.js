@@ -47,7 +47,11 @@ export async function getMyOrders({ status = null } = {}) {
       notes,
       created_at,
       confirmed_at,
-      reviewed_at
+      reviewed_at,
+      hold_status,
+      hold_started_at,
+      hold_expires_at,
+      receipt_received_at
     `)
     .eq('customer_id', user.id)
     .order('created_at', { ascending: false });
@@ -144,6 +148,51 @@ export async function getMyOrderDetails(orderId) {
   };
 }
 
+
+// Upload a private bank-transfer receipt to the customer's own active booking.
+export async function uploadPaymentReceipt(orderId, asset) {
+  const user = await getCurrentUser();
+  const id = validateId(orderId);
+
+  if (!asset?.uri) throw new Error('لم يتم اختيار صورة الإيصال.');
+  const mimeType = String(asset.mimeType || 'image/jpeg').toLowerCase();
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowedTypes.includes(mimeType)) {
+    throw new Error('الصيغ المدعومة حالياً: JPG وPNG وWEBP.');
+  }
+  if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+    throw new Error('حجم الإيصال أكبر من 5 ميغابايت.');
+  }
+
+  const response = await fetch(asset.uri);
+  if (!response.ok) throw new Error('تعذر قراءة الصورة من الجهاز.');
+  const fileData = await response.arrayBuffer();
+  if (fileData.byteLength > 5 * 1024 * 1024) {
+    throw new Error('حجم الإيصال أكبر من 5 ميغابايت.');
+  }
+
+  const path = `${user.id}/${id}/receipt`;
+  const bucket = supabase.storage.from('vilora-payment-receipts');
+
+  // Remove a previous image only while the booking is still awaiting its receipt.
+  const { error: removeError } = await bucket.remove([path]);
+  if (removeError) {
+    console.error('VILORA previous receipt removal:', removeError);
+    throw new Error('تعذر استبدال الإيصال السابق. حاولي مرة أخرى.');
+  }
+
+  const { data, error } = await bucket.upload(path, fileData, {
+    contentType: mimeType,
+    cacheControl: '3600',
+    upsert: false
+  });
+  if (error) {
+    console.error('VILORA receipt upload:', error);
+    throw new Error('تعذر رفع الإيصال. تأكدي أن مهلة العربون لم تنتهِ.');
+  }
+
+  return { path: data.path };
+}
 
 // Customer cancellation is processed by the database transaction.
 // The RPC enforces ownership, allowed statuses, audit logging and no-refund rules.
