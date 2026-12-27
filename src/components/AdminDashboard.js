@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt, getDepositReceiptUrl } from '../services/adminOrderService';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer, completeAdminOrder, registerDepositReceipt, getDepositReceiptUrl, setOrderDeposit } from '../services/adminOrderService';
 
 const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
 
@@ -25,6 +25,7 @@ export default function AdminDashboard() {
   const [reference,setReference] = useState({});
   const [transferAt,setTransferAt] = useState({});
   const [receiptAt,setReceiptAt] = useState({});
+  const [depositAmount,setDepositAmount] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,6 +68,26 @@ export default function AdminDashboard() {
           await load();
           Alert.alert('اكتمل الطلب', 'تم إكمال الطلب وإضافة '+(result.points_awarded||0)+' نقطة ولاء.');
         } catch(error) { Alert.alert('لم يكتمل الطلب',error.message); }
+        finally { setBusyId(null); }
+      }}
+    ]);
+  }
+
+  async function requestDeposit(order) {
+    const amount=String(depositAmount[order.id]||'').trim();
+    if(!amount || !Number.isFinite(Number(amount)) || Number(amount)<=0 || Number(amount)>Number(order.subtotal)) {
+      Alert.alert('مبلغ العربون غير صحيح','أدخلي مبلغاً أكبر من صفر ولا يتجاوز إجمالي الطلب.');
+      return;
+    }
+    Alert.alert('تحديد العربون وحجز الموعد', 'سيتم تثبيت السعة وبدء مهلة 12 ساعة لدفع العربون بقيمة '+money(amount)+'.', [
+      {text:'رجوع',style:'cancel'},
+      {text:'تأكيد وبدء المهلة',onPress:async()=>{
+        setBusyId(order.id);
+        try {
+          const result=await setOrderDeposit(order.id,amount);
+          await load();
+          Alert.alert('تم تحديد العربون', 'تم تثبيت السعة حتى '+dateLabel(result.hold_expires_at)+'، ويمكن للعميل رفع الإيصال.');
+        } catch(error) { Alert.alert('تعذر تحديد العربون',error.message); }
         finally { setBusyId(null); }
       }}
     ]);
@@ -171,6 +192,20 @@ export default function AdminDashboard() {
           <Action title="إكمال الطلب وإضافة نقاط الولاء" onPress={()=>completeOrder(order)} disabled={!!busyId}/>
         </View>)}
       <Text style={styles.note}>لا يمكن إكمال الطلب إلا بعد أن يتحقق النظام من سداد كامل المبلغ. عند الإكمال تُحتسب نقطة ولاء واحدة لكل 15 ريالاً مدفوعاً، مرة واحدة فقط.</Text>
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>الطلبات الجديدة وتحديد العربون</Text>
+      {data.orders.filter(x=>x.hold_status==='none').length===0 ? <Text style={styles.muted}>لا توجد طلبات جديدة بانتظار تحديد العربون.</Text> :
+        data.orders.filter(x=>x.hold_status==='none').map(order=><View key={order.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{order.customer_name} · {order.event_type}</Text>
+          <Text style={styles.detail}>رقم الطلب: {order.id}</Text>
+          <Text style={styles.detail}>التاريخ: {dateLabel(order.event_date)} · {order.city}</Text>
+          <Text style={styles.detail}>الإجمالي: {money(order.subtotal)} · الضيوف: {order.guest_count}</Text>
+          <Field label="مبلغ العربون بالريال السعودي" value={depositAmount[order.id]||''} onChangeText={v=>setDepositAmount(prev=>({...prev,[order.id]:v}))} placeholder="مثلاً 500" keyboardType="decimal-pad"/>
+          <Action title="تحديد العربون وتثبيت الموعد 12 ساعة" onPress={()=>requestDeposit(order)} disabled={!!busyId}/>
+        </View>)}
+      <Text style={styles.note}>بعد تحديد العربون، يثبّت النظام سعة المواعيد المختارة ويبدأ عدّاد 12 ساعة للعميل. لا يُرسل طلب دفع قبل تثبيت السعة.</Text>
     </View>
 
     <View style={styles.section}>
