@@ -143,3 +143,28 @@ export async function getMyOrderDetails(orderId) {
     items: items || []
   };
 }
+
+
+// Customer cancellation is processed by the database transaction.
+// The RPC enforces ownership, allowed statuses, audit logging and no-refund rules.
+export async function cancelMyOrder(orderId, reason = '') {
+  const user = await getCurrentUser();
+  const id = validateId(orderId);
+  const cleanReason = String(reason ?? '').trim().slice(0, 500);
+
+  const { data, error } = await supabase.rpc('cancel_vilora_booking', {
+    p_order_id: id,
+    p_reason: cleanReason || null
+  });
+
+  if (error) {
+    console.error('VILORA cancellation error:', error);
+    throw new Error('تعذر إلغاء الطلب. قد تكون حالته لا تسمح بالإلغاء.');
+  }
+
+  if (!data?.success || data?.status !== 'cancelled') {
+    throw new Error('لم يؤكد النظام إلغاء الطلب.');
+  }
+
+  return data;
+}
