@@ -94,9 +94,10 @@ export default function CustomerOrders() {
 
       setUploadingId(order.id);
       await uploadPaymentReceipt(order.id, result.assets[0]);
+      await loadOrders(true);
       Alert.alert(
         'تم رفع الإيصال بأمان',
-        'وصلت صورة الإيصال إلى ملف الحجز الخاص بك. ستراجع الإدارة التحويل وتحدّث حالة الحجز بعد التحقق.'
+        'وصلت صورة الإيصال إلى ملف الحجز الخاص بك، وبدأت مهلة مراجعة الإدارة البالغة 24 ساعة. سيصبح الحجز مؤكداً بعد التحقق من التحويل.'
       );
     } catch (error) {
       Alert.alert('تعذر رفع الإيصال', error.message || 'حاولي مرة أخرى.');
