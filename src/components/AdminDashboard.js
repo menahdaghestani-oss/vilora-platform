@@ -1,0 +1,146 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { getAdminOverview, reviewProvider, reviewService, verifyDepositTransfer } from '../services/adminOrderService';
+
+const C = { wine:'#451426', burgundy:'#681D35', gold:'#D2B78D', ivory:'#FAF6EF', white:'#FFFFFF', ink:'#292126', muted:'#8D8183', line:'#E9DED7', success:'#397A5A', warning:'#B7791F' };
+
+function Action({ title, onPress, secondary, disabled }) {
+  return <TouchableOpacity onPress={onPress} disabled={disabled} style={[styles.action, secondary && styles.secondary, disabled && { opacity:0.5 }]}><Text style={[styles.actionText, secondary && styles.secondaryText]}>{title}</Text></TouchableOpacity>;
+}
+function Field({ label, value, onChangeText, placeholder, keyboardType }) {
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.muted} keyboardType={keyboardType || 'default'} autoCapitalize="none" textAlign="right" style={styles.input}/></View>;
+}
+function dateLabel(value) {
+  if (!value) return 'غير مسجل';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('ar-SA', { timeZone:'Asia/Riyadh', dateStyle:'medium', timeStyle:'short' });
+}
+function money(value) { const n=Number(value); return Number.isFinite(n) ? n.toLocaleString('en-US')+' ر.س' : '—'; }
+
+export default function AdminDashboard() {
+  const [data,setData] = useState({ providers:[], services:[], orders:[] });
+  const [loading,setLoading] = useState(true);
+  const [busyId,setBusyId] = useState(null);
+  const [reference,setReference] = useState({});
+  const [transferAt,setTransferAt] = useState({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await getAdminOverview()); }
+    catch(error) { Alert.alert('لوحة الإدارة', error.message || 'تعذر تحميل البيانات.'); }
+    finally { setLoading(false); }
+  },[]);
+  useEffect(() => { load(); },[load]);
+
+  async function providerAction(provider,status) {
+    const labels={approved:'اعتماد',rejected:'رفض',suspended:'إيقاف'};
+    Alert.alert(labels[status]+' مقدم الخدمة', 'هل تريدين '+labels[status]+' «'+provider.business_name+'»؟', [
+      {text:'رجوع',style:'cancel'},
+      {text:labels[status],style:status==='approved'?'default':'destructive',onPress:async()=>{
+        setBusyId(provider.id);
+        try { await reviewProvider(provider.id,status); await load(); Alert.alert('تم التحديث','تم تحديث حالة مقدم الخدمة.'); }
+        catch(error){Alert.alert('تعذر التنفيذ',error.message);}
+        finally{setBusyId(null);}
+      }}
+    ]);
+  }
+
+  async function serviceAction(service,publish) {
+    setBusyId(service.id);
+    try { await reviewService(service.id,publish); await load(); Alert.alert('تم التحديث',publish?'تم نشر الخدمة للعملاء.':'تم إلغاء نشر الخدمة.'); }
+    catch(error){Alert.alert('تعذر التنفيذ',error.message);}
+    finally{setBusyId(null);}
+  }
+
+  async function verify(order) {
+    const ref=String(reference[order.id]||'').trim();
+    const at=String(transferAt[order.id]||'').trim();
+    if(!ref || !at) { Alert.alert('بيانات التحويل ناقصة','أدخلي رقم مرجع التحويل وتاريخه ووقته بعد مراجعة الإيصال.'); return; }
+    Alert.alert('تأكيد التحويل البنكي','تأكدي من مطابقة الإيصال والمبلغ '+money(order.deposit)+' ورقم المرجع. عند التأكيد سيصبح الحجز مؤكداً.',[
+      {text:'مراجعة لاحقاً',style:'cancel'},
+      {text:'تأكيد التحويل',onPress:async()=>{
+        setBusyId(order.id);
+        try {
+          await verifyDepositTransfer({orderId:order.id,amount:order.deposit,reference:ref,transferAt:at});
+          await load();
+          Alert.alert('تم تأكيد الحجز','تم تسجيل التحويل وتأكيد الحجز بنجاح.');
+        } catch(error){Alert.alert('لم يتم التأكيد',error.message);}
+        finally{setBusyId(null);}
+      }}
+    ]);
+  }
+
+  if(loading) return <View style={styles.card}><ActivityIndicator color={C.burgundy}/><Text style={styles.muted}>جارٍ تحميل لوحة الإدارة...</Text></View>;
+
+  return <View style={styles.card}>
+    <View style={styles.header}><Text style={styles.title}>إدارة VILORA</Text><Action title="تحديث" secondary onPress={load}/></View>
+    <Text style={styles.intro}>مراجعة مقدمي الخدمات والخدمات والتحويلات البنكية.</Text>
+    <View style={styles.stats}>
+      <View style={styles.stat}><Text style={styles.statNumber}>{data.providers.filter(x=>x.status==='pending').length}</Text><Text style={styles.statLabel}>طلبات انضمام</Text></View>
+      <View style={styles.stat}><Text style={styles.statNumber}>{data.services.length}</Text><Text style={styles.statLabel}>خدمات غير منشورة</Text></View>
+      <View style={styles.stat}><Text style={styles.statNumber}>{data.orders.filter(x=>x.hold_status==='receipt_submitted').length}</Text><Text style={styles.statLabel}>إيصالات للتحقق</Text></View>
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>طلبات مقدمي الخدمات</Text>
+      {data.providers.filter(x=>x.status==='pending').length===0 ? <Text style={styles.muted}>لا توجد طلبات انضمام معلقة.</Text> :
+        data.providers.filter(x=>x.status==='pending').map(item=><View key={item.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{item.business_name}</Text>
+          <Text style={styles.detail}>المدينة: {item.city}</Text>
+          <Text style={styles.detail}>تاريخ الطلب: {dateLabel(item.created_at)}</Text>
+          <Text style={styles.detail}>المستندات المرفقة: {Array.isArray(item.documents)?item.documents.length:0}</Text>
+          <View style={styles.actions}><Action title="اعتماد" onPress={()=>providerAction(item,'approved')} disabled={!!busyId}/><Action title="رفض" secondary onPress={()=>providerAction(item,'rejected')} disabled={!!busyId}/></View>
+        </View>)}
+      <Text style={styles.sectionTitle}>مقدمو الخدمات المعتمدون</Text>
+      {data.providers.filter(x=>x.status==='approved').map(item=><View key={item.id} style={styles.compact}>
+        <Text style={styles.itemTitle}>{item.business_name}</Text><Text style={styles.detail}>{item.city}</Text>
+        <Action title="إيقاف الحساب" secondary onPress={()=>providerAction(item,'suspended')} disabled={!!busyId}/>
+      </View>)}
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>مراجعة الخدمات ونشرها</Text>
+      {data.services.length===0 ? <Text style={styles.muted}>لا توجد خدمات بانتظار النشر.</Text> :
+        data.services.map(item=><View key={item.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{item.name}</Text>
+          <Text style={styles.detail}>{item.category} · {item.city}</Text>
+          <Text style={styles.detail}>السعر الأساسي: {money(item.base_price)}</Text>
+          <Text style={styles.detail}>{item.description || 'لا يوجد وصف.'}</Text>
+          <View style={styles.actions}><Action title="نشر الخدمة" onPress={()=>serviceAction(item,true)} disabled={!!busyId}/><Action title="إبقاء مخفية" secondary onPress={()=>serviceAction(item,false)} disabled={!!busyId}/></View>
+        </View>)}
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>التحقق من إيصالات العربون</Text>
+      {data.orders.filter(x=>x.hold_status==='receipt_submitted').length===0 ? <Text style={styles.muted}>لا توجد إيصالات مسجلة تنتظر التحقق حالياً.</Text> :
+        data.orders.filter(x=>x.hold_status==='receipt_submitted').map(order=><View key={order.id} style={styles.item}>
+          <Text style={styles.itemTitle}>{order.customer_name} · {order.event_type}</Text>
+          <Text style={styles.detail}>رقم الطلب: {order.id}</Text>
+          <Text style={styles.detail}>الهاتف: {order.customer_phone}</Text>
+          <Text style={styles.detail}>المناسبة: {dateLabel(order.event_date)}</Text>
+          <Text style={styles.detail}>العربون المطلوب: {money(order.deposit)}</Text>
+          <Text style={styles.detail}>استلام الإيصال: {dateLabel(order.receipt_received_at)}</Text>
+          <Text style={styles.detail}>آخر مهلة للمراجعة: {dateLabel(order.review_deadline_at)}</Text>
+          <Field label="مرجع التحويل البنكي" value={reference[order.id]||''} onChangeText={v=>setReference(prev=>({...prev,[order.id]:v}))} placeholder="رقم العملية البنكية"/>
+          <Field label="وقت التحويل (ISO)" value={transferAt[order.id]||''} onChangeText={v=>setTransferAt(prev=>({...prev,[order.id]:v}))} placeholder="2026-12-27T12:30:00+03:00"/>
+          <Action title="تحقق من التحويل وأكد الحجز" onPress={()=>verify(order)} disabled={!!busyId}/>
+        </View>)}
+    </View>
+    <Text style={styles.note}>تنبيه: مراجعة الإيصال والتحقق من التحويل تتم يدوياً من الإدارة. هذه الشاشة لا تقرأ صور الإيصالات تلقائياً ولا تتصل بالبنك.</Text>
+  </View>;
+}
+
+const styles=StyleSheet.create({
+ card:{backgroundColor:C.white,borderRadius:20,padding:18,borderWidth:1,borderColor:C.line,marginTop:18},
+ header:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+ title:{fontSize:22,fontWeight:'900',color:C.wine,textAlign:'right'},intro:{color:C.muted,textAlign:'right',lineHeight:23,marginTop:8},
+ stats:{flexDirection:'row',gap:8,marginTop:16},stat:{flex:1,backgroundColor:C.ivory,borderRadius:12,padding:10,alignItems:'center',borderWidth:1,borderColor:C.line},
+ statNumber:{fontSize:22,fontWeight:'900',color:C.burgundy},statLabel:{fontSize:10,color:C.muted,textAlign:'center',marginTop:4},
+ section:{borderTopWidth:1,borderTopColor:C.line,marginTop:20,paddingTop:16},sectionTitle:{fontSize:17,fontWeight:'900',color:C.wine,textAlign:'right',marginBottom:10,marginTop:5},
+ item:{backgroundColor:C.ivory,borderWidth:1,borderColor:C.line,borderRadius:13,padding:13,marginTop:9},compact:{padding:12,borderBottomWidth:1,borderColor:C.line},
+ itemTitle:{fontWeight:'900',fontSize:15,color:C.wine,textAlign:'right'},detail:{color:C.ink,textAlign:'right',lineHeight:21,marginTop:6},muted:{color:C.muted,textAlign:'right',lineHeight:22,marginTop:6},
+ actions:{flexDirection:'row',justifyContent:'flex-end',gap:8,marginTop:12},action:{backgroundColor:C.burgundy,paddingVertical:10,paddingHorizontal:13,borderRadius:9,alignItems:'center',marginTop:8},actionText:{color:C.white,fontWeight:'900',fontSize:12},
+ secondary:{backgroundColor:C.white,borderWidth:1,borderColor:C.gold},secondaryText:{color:C.burgundy},
+ field:{marginTop:12},label:{color:C.wine,textAlign:'right',fontWeight:'800',marginBottom:6},input:{backgroundColor:C.white,borderWidth:1,borderColor:C.line,borderRadius:9,padding:11,color:C.ink},
+ note:{color:C.muted,fontSize:11,lineHeight:19,textAlign:'right',marginTop:18}
+});
