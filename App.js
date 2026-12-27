@@ -674,7 +674,10 @@ export default function App() {
                   <Field label="البريد الإلكتروني (اختياري)" value={email} onChangeText={setEmail} placeholder="name@example.com — يمكنك تركه فارغاً" keyboardType="email-address" />
                 </>
               ) : (
-                <Field label="رقم الجوال" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
+                <>
+                  <Field label="رقم الجوال" value={phone} onChangeText={setPhone} placeholder="05XXXXXXXX" keyboardType="phone-pad" />
+                  <Field label="البريد للحساب السابق (اختياري)" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" />
+                </>
               )}
               <Field label="كلمة المرور" value={password} onChangeText={setPassword} placeholder={authMode === 'signup' ? '8 أحرف على الأقل' : 'كلمة المرور'} secureTextEntry />
 
