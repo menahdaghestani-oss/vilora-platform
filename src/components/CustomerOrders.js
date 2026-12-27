@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { cancelMyOrder, getMyOrders } from '../services/orderService';
+import * as ImagePicker from 'expo-image-picker';
+import { cancelMyOrder, getMyOrders, uploadPaymentReceipt } from '../services/orderService';
 
 const C = {
   wine: '#451426',
@@ -53,6 +54,7 @@ export default function CustomerOrders() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
+  const [uploadingId, setUploadingId] = useState(null);
 
   const loadOrders = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -72,6 +74,36 @@ export default function CustomerOrders() {
   useEffect(() => {
     loadOrders();
   }, [loadOrders]);
+
+  async function chooseAndUploadReceipt(order) {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('إذن الصور مطلوب', 'اسمحي لـ VILORA بالوصول إلى الصور لاختيار صورة إيصال التحويل.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        allowsMultipleSelection: false,
+        quality: 1,
+        exif: false
+      });
+      if (result.canceled || !result.assets?.length) return;
+
+      setUploadingId(order.id);
+      await uploadPaymentReceipt(order.id, result.assets[0]);
+      Alert.alert(
+        'تم رفع الإيصال بأمان',
+        'وصلت صورة الإيصال إلى ملف الحجز الخاص بك. ستراجع الإدارة التحويل وتحدّث حالة الحجز بعد التحقق.'
+      );
+    } catch (error) {
+      Alert.alert('تعذر رفع الإيصال', error.message || 'حاولي مرة أخرى.');
+    } finally {
+      setUploadingId(null);
+    }
+  }
 
   function confirmCancellation(order) {
     Alert.alert(
@@ -138,6 +170,25 @@ export default function CustomerOrders() {
               <Text style={styles.detail}>الموقع: {[order.city, order.neighborhood].filter(Boolean).join(' - ') || 'غير محدد'}</Text>
               <Text style={styles.detail}>عدد الضيوف: {Number(order.guest_count || 0).toLocaleString('en-US')}</Text>
               <Text style={styles.amount}>الإجمالي المبدئي: {money(order.subtotal)}</Text>
+              {order.hold_status === 'awaiting_deposit' && (
+                <View style={styles.receiptBox}>
+                  <Text style={styles.receiptTitle}>إيصال تحويل العربون</Text>
+                  <Text style={styles.receiptHint}>ارفعي صورة واضحة للإيصال (JPG أو PNG أو WEBP، حتى 5 ميغابايت). لن يصبح الحجز مؤكداً إلا بعد مراجعة الإدارة.</Text>
+                  <Text style={styles.receiptHint}>تنتهي مهلة دفع العربون: {order.hold_expires_at ? new Date(order.hold_expires_at).toLocaleString('ar-SA', { timeZone:'Asia/Riyadh' }) : 'حسب تفاصيل الحجز'}</Text>
+                  <TouchableOpacity
+                    style={styles.uploadButton}
+                    disabled={uploadingId === order.id}
+                    onPress={() => chooseAndUploadReceipt(order)}
+                  >
+                    {uploadingId === order.id
+                      ? <ActivityIndicator color={C.white}/>
+                      : <Text style={styles.uploadText}>اختيار صورة الإيصال ورفعها</Text>}
+                  </TouchableOpacity>
+                </View>
+              )}
+              {order.hold_status === 'receipt_submitted' && (
+                <Text style={styles.receiptHint}>تم تسجيل استلام الإيصال، وهو بانتظار مراجعة الإدارة.</Text>
+              )}
               <Text style={styles.id}>رقم الطلب: {order.id}</Text>
               {canCancel && (
                 <TouchableOpacity
@@ -210,6 +261,26 @@ const styles = StyleSheet.create({
   detail: { color: C.ink, textAlign: 'right', marginTop: 8, lineHeight: 21 },
   amount: { color: C.burgundy, fontWeight: '900', textAlign: 'right', marginTop: 10 },
   id: { color: C.muted, fontSize: 10, textAlign: 'right', marginTop: 7 },
+  receiptBox: {
+    backgroundColor: '#F3EBDD',
+    borderRadius: 12,
+    padding: 13,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: C.gold
+  },
+  receiptTitle: { color: C.wine, fontWeight: '900', textAlign: 'right' },
+  receiptHint: { color: C.muted, textAlign: 'right', marginTop: 7, lineHeight: 20, fontSize: 12 },
+  uploadButton: {
+    backgroundColor: C.burgundy,
+    borderRadius: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    marginTop: 10,
+    alignItems: 'center',
+    minHeight: 42
+  },
+  uploadText: { color: C.white, fontWeight: '900' },
   cancelButton: {
     alignSelf: 'flex-end',
     borderWidth: 1,
