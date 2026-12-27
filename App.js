@@ -21,6 +21,7 @@ import { getPublishedServices } from './src/services/catalogservice';
 import { getAvailableSlots } from './src/services/availabilityService';
 import CustomerOrders from './src/components/CustomerOrders';
 import ProviderDashboard from './src/components/ProviderDashboard';
+import AdminDashboard from './src/components/AdminDashboard';
 
 const C = {
   wine: '#451426',
@@ -643,6 +644,7 @@ export default function App() {
 
               <CustomerOrders />
               <ProviderDashboard />
+              <AdminDashboard />
 
               <Button title="تسجيل الخروج" onPress={signOut} loading={busy} secondary />
             </>
