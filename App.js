@@ -302,7 +302,7 @@ export default function App() {
       return 'رقم الجوال أو كلمة المرور غير صحيحة. تحققي منهما وحاولي مجدداً.';
     }
     if (/user already registered|already been registered/i.test(message)) {
-      return 'هذا البريد مسجّل مسبقاً. اختاري «تسجيل الدخول» بدلاً من إنشاء حساب جديد.';
+      return 'هذا الرقم مسجّل مسبقاً. اختاري «تسجيل الدخول» بدلاً من إنشاء حساب جديد.';
     }
     if (/password.*(weak|short|least)|at least 8 characters/i.test(message)) {
       return 'كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.';
