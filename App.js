@@ -376,7 +376,7 @@ export default function App() {
       setAuthMessage('كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.');
       return;
     }
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email.trim())) {
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setAuthMessageType('error');
       setAuthMessage('صيغة البريد الإلكتروني غير صحيحة، أو اتركيه فارغاً لأنه اختياري.');
       return;
@@ -492,7 +492,7 @@ export default function App() {
         'ملاحظات: ' + (notes.trim() || 'لا يوجد'),
         '',
         'أرجو مراجعة الطلب وإبلاغي بالتأكيد والخطوات التالية.'
-      ].join('\\n');
+      ].join('\n');
 
       const whatsappUrl = 'https://wa.me/966548572750?text=' + encodeURIComponent(message);
       try {
