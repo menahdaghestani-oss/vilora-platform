@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   StatusBar,
   Alert,
+  Linking,
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
@@ -115,8 +116,6 @@ export default function App() {
   const [authMessage, setAuthMessage] = useState('');
   const [authMessageType, setAuthMessageType] = useState('info');
   const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
-  const [awaitingPhoneConfirmation, setAwaitingPhoneConfirmation] = useState(false);
-  const [phoneOtp, setPhoneOtp] = useState('');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -323,33 +322,35 @@ export default function App() {
     return '';
   }
 
-  async function signIn() {
-    if (!supabaseConfigured || !supabase) {
-      setAuthMessageType('error');
-      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
-      return;
-    }
+  function phoneLoginEmail(value) {
+    const normalized = normalizeSaudiPhone(value);
+    if (!normalized) return '';
+    // Internal email alias lets Supabase Email Auth create a password account
+    // without SMS delivery. The real phone remains in public.profiles.
+    return normalized.replace('+', '') + '@phone.vilora.app';
+  }
 
+  async function signIn() {
+    if (!checkConnection()) return;
     const normalizedPhone = normalizeSaudiPhone(phone);
-    const isLegacyEmail = email.trim().includes('@');
-    if ((!normalizedPhone && !isLegacyEmail) || !password) {
+    const loginEmail = phoneLoginEmail(phone);
+    if (!normalizedPhone || !password) {
       setAuthMessageType('error');
-      setAuthMessage('أدخلي رقم الجوال السعودي وكلمة المرور. ويمكن استخدام بريد الحساب السابق مؤقتاً.');
+      setAuthMessage('أدخلي رقم الجوال السعودي وكلمة المرور.');
       return;
     }
 
     setBusy(true);
     setAuthMessageType('info');
-    setAuthMessage('جارٍ التحقق من بيانات الدخول...');
+    setAuthMessage('جارٍ تسجيل الدخول...');
     try {
-      const credentials = isLegacyEmail
-        ? { email: email.trim(), password }
-        : { phone: normalizedPhone, password };
-      const { data, error } = await supabase.auth.signInWithPassword(credentials);
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: loginEmail,
+        password
+      });
       if (error) throw error;
-      if (!data?.session) throw new Error('لم يتم إنشاء جلسة دخول. تحققي من تأكيد الحساب.');
+      if (!data?.session) throw new Error('لم يتم إنشاء جلسة دخول.');
       setSession(data.session);
-      setAwaitingEmailConfirmation(false);
       setAuthMessageType('success');
       setAuthMessage('تم تسجيل الدخول بنجاح.');
     } catch (error) {
@@ -360,45 +361,11 @@ export default function App() {
     }
   }
 
-  async function resendConfirmationEmail() {
-    if (!supabaseConfigured || !supabase) {
-      setAuthMessageType('error');
-      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
-      return;
-    }
-    if (!email.trim()) {
-      setAuthMessageType('error');
-      setAuthMessage('أدخلي البريد الإلكتروني أولاً لإعادة إرسال رسالة التأكيد.');
-      return;
-    }
-    setBusy(true);
-    setAuthMessageType('info');
-    setAuthMessage('جارٍ إعادة إرسال رسالة التأكيد...');
-    try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email: email.trim(),
-        options: { emailRedirectTo: 'https://vilora-navy.vercel.app' }
-      });
-      if (error) throw error;
-      setAuthMessageType('success');
-      setAuthMessage('أعدنا إرسال رسالة التأكيد. افتحي أحدث رسالة وصلتك، ثم اضغطي رابط التأكيد.');
-    } catch (error) {
-      setAuthMessageType('error');
-      setAuthMessage(authErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function signUp() {
-    if (!supabaseConfigured || !supabase) {
-      setAuthMessageType('error');
-      setAuthMessage('الاتصال بقاعدة بيانات VILORA غير جاهز حالياً.');
-      return;
-    }
+    if (!checkConnection()) return;
 
     const normalizedPhone = normalizeSaudiPhone(phone);
+    const loginEmail = phoneLoginEmail(phone);
     if (!name.trim() || !normalizedPhone) {
       setAuthMessageType('error');
       setAuthMessage('أدخلي الاسم الكامل ورقم جوال سعودي صحيح يبدأ بـ 05.');
@@ -417,10 +384,10 @@ export default function App() {
 
     setBusy(true);
     setAuthMessageType('info');
-    setAuthMessage('جارٍ إنشاء حسابك باستخدام رقم الجوال...');
+    setAuthMessage('جارٍ إنشاء حسابك...');
     try {
       const { data, error } = await supabase.auth.signUp({
-        phone: normalizedPhone,
+        email: loginEmail,
         password,
         options: {
           data: {
@@ -432,75 +399,22 @@ export default function App() {
       });
       if (error) throw error;
 
-      if (data?.session) {
-        setSession(data.session);
-        setAuthMessageType('success');
-        setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك.');
-      } else {
-        setAwaitingPhoneConfirmation(true);
-        setAuthMessageType('success');
-        setAuthMessage('أرسلنا رمز تحقق إلى رقم جوالك. أدخلي الرمز أدناه لتفعيل الحساب.');
+      if (!data?.session) {
+        throw new Error('لم يتم تفعيل الجلسة. تأكدي أن Confirm email متوقف في إعدادات Supabase.');
       }
+      setSession(data.session);
+      setAuthMessageType('success');
+      setAuthMessage('أهلاً بك في VILORA، تم إنشاء حسابك.');
     } catch (error) {
       setAuthMessageType('error');
       const message = String(error?.message || '');
-      if (/phone.*(disabled|not enabled)|sms.*(provider|configured)/i.test(message)) {
-        setAuthMessage('تسجيل الجوال يحتاج تفعيل مزوّد رسائل SMS في إعدادات Supabase قبل إرسال رمز التحقق.');
-      } else if (/rate limit/i.test(message)) {
-        setAuthMessage('تم تجاوز حد إرسال رموز التحقق مؤقتاً. انتظري قبل طلب رمز جديد.');
+      if (/user already registered|already been registered/i.test(message)) {
+        setAuthMessage('هذا الرقم مسجّل مسبقاً. سجّلي الدخول بدلاً من إنشاء حساب جديد.');
+      } else if (/email.*(invalid|valid)/i.test(message)) {
+        setAuthMessage('تعذر إنشاء الحساب. تحققي من إعدادات التسجيل في Supabase.');
       } else {
         setAuthMessage(authErrorMessage(error));
       }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifyPhoneCode() {
-    const normalizedPhone = normalizeSaudiPhone(phone);
-    if (!normalizedPhone || !/^\\d{6}$/.test(phoneOtp.trim())) {
-      setAuthMessageType('error');
-      setAuthMessage('أدخلي رمز التحقق المكوّن من 6 أرقام.');
-      return;
-    }
-    setBusy(true);
-    setAuthMessageType('info');
-    setAuthMessage('جارٍ التحقق من الرمز...');
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: normalizedPhone,
-        token: phoneOtp.trim(),
-        type: 'sms'
-      });
-      if (error) throw error;
-      if (!data?.session) throw new Error('تم التحقق لكن لم تُنشأ جلسة دخول. حاولي تسجيل الدخول برقم الجوال.');
-      setSession(data.session);
-      setAwaitingPhoneConfirmation(false);
-      setPhoneOtp('');
-      setAuthMessageType('success');
-      setAuthMessage('تم تأكيد رقم جوالك وإنشاء حسابك بنجاح.');
-    } catch (error) {
-      setAuthMessageType('error');
-      setAuthMessage(authErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resendPhoneCode() {
-    const normalizedPhone = normalizeSaudiPhone(phone);
-    if (!normalizedPhone) return;
-    setBusy(true);
-    setAuthMessageType('info');
-    setAuthMessage('جارٍ إعادة إرسال رمز التحقق...');
-    try {
-      const { error } = await supabase.auth.resend({ type: 'sms', phone: normalizedPhone });
-      if (error) throw error;
-      setAuthMessageType('success');
-      setAuthMessage('تم طلب إرسال رمز جديد إلى جوالك.');
-    } catch (error) {
-      setAuthMessageType('error');
-      setAuthMessage(authErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -558,10 +472,41 @@ export default function App() {
         }]
       });
 
-      Alert.alert(
-        'تم استلام طلبك',
-        `رقم الطلب:\n${result.id}\n\nالإجمالي المبدئي: ${formatPrice(result.subtotal)}\n\nالحالة: بانتظار مراجعة الإدارة وتأكيد التوافر والدفع.`
-      );
+      const message = [
+        'مرحباً VILORA، أرغب بتأكيد تفاصيل طلب الحجز التالي:',
+        '',
+        'رقم الطلب: ' + result.id,
+        'الاسم: ' + (name.trim() || 'غير مذكور'),
+        'رقم الجوال: ' + (normalizeSaudiPhone(phone) || phone),
+        'البريد الإلكتروني: ' + (email.trim() || 'غير مضاف'),
+        'نوع المناسبة: ' + eventType,
+        'التاريخ: ' + eventDate,
+        'المدينة: ' + city,
+        'الحي: ' + (neighborhood.trim() || 'غير محدد'),
+        'عدد الضيوف: ' + guests,
+        'الخدمة: ' + (selectedService?.name || 'غير محددة'),
+        'مقدم الخدمة: ' + (selectedService?.providers?.business_name || 'حسب الخدمة المختارة'),
+        'الوقت: ' + formatSlotTime(selectedSlot.starts_at),
+        'السعر المبدئي: ' + formatPrice(result.subtotal),
+        'الميزانية: ' + (budget.trim() ? budget + ' ر.س' : 'غير محددة'),
+        'ملاحظات: ' + (notes.trim() || 'لا يوجد'),
+        '',
+        'أرجو مراجعة الطلب وإبلاغي بالتأكيد والخطوات التالية.'
+      ].join('\\n');
+
+      const whatsappUrl = 'https://wa.me/966548572750?text=' + encodeURIComponent(message);
+      try {
+        await Linking.openURL(whatsappUrl);
+        Alert.alert(
+          'تم حفظ طلبك',
+          'فتحنا واتساب برسالة جاهزة بكل تفاصيل طلبك. اضغطي إرسال داخل واتساب ليصلنا الطلب. الحجز غير مؤكد حتى تراجعه الإدارة.'
+        );
+      } catch (whatsappError) {
+        Alert.alert(
+          'تم حفظ طلبك',
+          'رقم الطلب: ' + result.id + '\\nتعذر فتح واتساب تلقائياً. تواصلي مع الحجوزات على 0548572750 وأرسلي رقم الطلب.'
+        );
+      }
 
       setEventType('');
       setEventDate('');
@@ -691,30 +636,15 @@ export default function App() {
                 </View>
               ) : null}
 
-              {awaitingPhoneConfirmation ? (
-                <>
-                  <Field label="رمز التحقق المرسل إلى الجوال" value={phoneOtp} onChangeText={setPhoneOtp} placeholder="••••••" keyboardType="number-pad" />
-                  <Button title="تأكيد رقم الجوال" onPress={verifyPhoneCode} loading={busy} />
-                  <TouchableOpacity onPress={resendPhoneCode} disabled={busy} style={{ alignItems: 'center', paddingVertical: 10 }}>
-                    <Text style={styles.refreshText}>إعادة إرسال رمز التحقق</Text>
-                  </TouchableOpacity>
-                </>
-              ) : (
-                <Button
-                  title={authMode === 'signup' ? 'إنشاء الحساب' : 'تسجيل الدخول'}
-                  onPress={authMode === 'signup' ? signUp : signIn}
-                  loading={busy}
-                />
-              )}
-              {awaitingEmailConfirmation && authMode === 'login' ? (
-                <TouchableOpacity onPress={resendConfirmationEmail} disabled={busy} style={{ alignItems: 'center', paddingVertical: 10 }}>
-                  <Text style={styles.refreshText}>إعادة إرسال رسالة التأكيد</Text>
-                </TouchableOpacity>
-              ) : null}
+              <Button
+                title={authMode === 'signup' ? 'إنشاء الحساب' : 'تسجيل الدخول'}
+                onPress={authMode === 'signup' ? signUp : signIn}
+                loading={busy}
+              />
               <Text style={styles.authHint}>
                 {authMode === 'signup'
-                  ? 'سنرسل رمز تحقق إلى رقم جوالك. البريد الإلكتروني اختياري.'
-                  : 'الدخول برقم الجوال وكلمة المرور. للحساب السابق المرتبط بالبريد، يمكن إدخال البريد مؤقتاً.'}
+                  ? 'التسجيل برقم الجوال وكلمة المرور، والبريد الإلكتروني اختياري. لا نرسل رموز تحقق.'
+                  : 'الدخول برقم الجوال وكلمة المرور.'}
               </Text>
             </View>
           ) : (
