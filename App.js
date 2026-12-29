@@ -115,7 +115,6 @@ export default function App() {
   const [authMode, setAuthMode] = useState('signup');
   const [authMessage, setAuthMessage] = useState('');
   const [authMessageType, setAuthMessageType] = useState('info');
-  const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -197,7 +196,7 @@ export default function App() {
       try {
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
-          .select('full_name, phone')
+          .select('full_name, phone, email')
           .eq('id', session.user.id)
           .maybeSingle();
 
@@ -299,7 +298,7 @@ export default function App() {
   function authErrorMessage(error) {
     const message = String(error?.message || '');
     if (/invalid login credentials/i.test(message)) {
-      return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. تحققي منهما وحاولي مجدداً.';
+      return 'رقم الجوال أو كلمة المرور غير صحيحة. تحققي منهما وحاولي مجدداً.';
     }
     if (/user already registered|already been registered/i.test(message)) {
       return 'هذا البريد مسجّل مسبقاً. اختاري «تسجيل الدخول» بدلاً من إنشاء حساب جديد.';
