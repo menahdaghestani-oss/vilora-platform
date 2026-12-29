@@ -18,7 +18,7 @@ function dateLabel(value) {
 function money(value) { const n=Number(value); return Number.isFinite(n) ? n.toLocaleString('en-US')+' ر.س' : '—'; }
 
 export default function AdminDashboard() {
-  const [data,setData] = useState({ providers:[], services:[], orders:[], activeOrders:[] });
+  const [data,setData] = useState({ providers:[], services:[], orders:[], activeOrders:[], customers:[] });
   const [loading,setLoading] = useState(true);
   const [authorized,setAuthorized] = useState(false);
   const [busyId,setBusyId] = useState(null);
@@ -188,6 +188,18 @@ export default function AdminDashboard() {
       <View style={styles.stat}><Text style={styles.statNumber}>{data.providers.filter(x=>x.status==='pending').length}</Text><Text style={styles.statLabel}>طلبات انضمام</Text></View>
       <View style={styles.stat}><Text style={styles.statNumber}>{data.services.length}</Text><Text style={styles.statLabel}>خدمات غير منشورة</Text></View>
       <View style={styles.stat}><Text style={styles.statNumber}>{data.orders.filter(x=>x.hold_status==='receipt_submitted').length}</Text><Text style={styles.statLabel}>إيصالات للتحقق</Text></View>
+    </View>
+
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>العملاء وبيانات التواصل</Text>
+      {data.customers.length===0 ? <Text style={styles.muted}>لا يوجد عملاء مسجلون بعد.</Text> :
+        data.customers.map(customer=><View key={customer.id} style={styles.compact}>
+          <Text style={styles.itemTitle}>{customer.full_name || 'عميل VILORA'}</Text>
+          <Text style={styles.detail}>الجوال: {customer.phone || 'غير مسجل'}</Text>
+          <Text style={styles.detail}>البريد: {customer.email || 'غير مضاف'}</Text>
+          <Text style={styles.detail}>تاريخ التسجيل: {dateLabel(customer.created_at)}</Text>
+          {!!customer.phone ? <Action title="مراسلة العميل عبر واتساب" secondary onPress={()=>Linking.openURL('https://wa.me/'+String(customer.phone).replace(/[^0-9]/g,'').replace(/^0/,'966'))}/> : null}
+        </View>)}
     </View>
 
     <View style={styles.section}>
