@@ -18,7 +18,7 @@ async function requireAdmin() {
 export async function getAdminOverview() {
   await requireAdmin();
 
-  const [providers, services, orders, activeOrders] = await Promise.all([
+  const [providers, services, orders, activeOrders, customers] = await Promise.all([
     supabase
       .from('providers')
       .select('id, owner_id, business_name, city, status, documents, created_at')
@@ -43,10 +43,16 @@ export async function getAdminOverview() {
       .select('id, customer_name, event_type, event_date, city, status, subtotal, deposit, created_at')
       .in('status', ['confirmed', 'in_progress'])
       .order('event_date', { ascending: true })
-      .limit(100)
+      .limit(100),
+    supabase
+      .from('profiles')
+      .select('id, full_name, phone, email, created_at')
+      .eq('role', 'customer')
+      .order('created_at', { ascending: false })
+      .limit(200)
   ]);
 
-  for (const result of [providers, services, orders, activeOrders]) {
+  for (const result of [providers, services, orders, activeOrders, customers]) {
     if (result.error) {
       console.error('VILORA admin dashboard query:', result.error);
       throw new Error('تعذر تحميل بيانات لوحة الإدارة.');
@@ -94,7 +100,8 @@ export async function getAdminOverview() {
     providers: providers.data || [],
     services: services.data || [],
     orders: orders.data || [],
-    activeOrders: enrichedActiveOrders
+    activeOrders: enrichedActiveOrders,
+    customers: customers.data || []
   };
 }
 
