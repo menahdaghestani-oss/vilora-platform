@@ -784,6 +784,16 @@ export default function App() {
           )}
 
           <View style={styles.footer}>
+            <Button
+              title="استفسارات وخدمة العملاء عبر واتساب"
+              secondary
+              onPress={() => Linking.openURL('https://wa.me/966549488214?text=' + encodeURIComponent('مرحباً VILORA، لدي استفسار.'))}
+            />
+            <Button
+              title="التواصل مع الحجوزات عبر واتساب"
+              secondary
+              onPress={() => Linking.openURL('https://wa.me/966548572750?text=' + encodeURIComponent('مرحباً VILORA، أود الاستفسار عن الحجز.'))}
+            />
             <Text style={styles.footerLogo}>VILORA</Text>
             <Text style={styles.footerText}>نصنع مساحة أجمل للاحتفال بلحظاتك.</Text>
             <Text style={styles.footerText}>© VILORA</Text>
