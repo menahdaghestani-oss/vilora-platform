@@ -205,6 +205,7 @@ export default function App() {
         if (active && profile) {
           setName(profile.full_name || '');
           setPhone(profile.phone || '');
+          setEmail(profile.email || '');
         }
 
         const results = await getPublishedServices({ city });
@@ -314,10 +315,10 @@ export default function App() {
 
   function normalizeSaudiPhone(value) {
     const digits = String(value || '').replace(/[^0-9+]/g, '');
-    if (/^05\\d{8}$/.test(digits)) return '+966' + digits.slice(1);
-    if (/^5\\d{8}$/.test(digits)) return '+966' + digits;
-    if (/^9665\\d{8}$/.test(digits)) return '+' + digits;
-    if (/^\\+9665\\d{8}$/.test(digits)) return digits;
+    if (/^05\d{8}$/.test(digits)) return '+966' + digits.slice(1);
+    if (/^5\d{8}$/.test(digits)) return '+966' + digits;
+    if (/^9665\d{8}$/.test(digits)) return '+' + digits;
+    if (/^\\+9665\d{8}$/.test(digits)) return digits;
     return '';
   }
 
@@ -375,7 +376,7 @@ export default function App() {
       setAuthMessage('كلمة المرور يجب أن تتكون من 8 أحرف على الأقل.');
       return;
     }
-    if (email.trim() && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim())) {
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email.trim())) {
       setAuthMessageType('error');
       setAuthMessage('صيغة البريد الإلكتروني غير صحيحة، أو اتركيه فارغاً لأنه اختياري.');
       return;
